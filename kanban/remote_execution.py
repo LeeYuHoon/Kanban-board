@@ -280,6 +280,7 @@ class Gateway:
     def models(self,device_id):return self._call(device_id,'execution-models')
 
     def start(self,task_id,data):
+        if 'attachments' in data:raise ValueError('원격 컴퓨터의 작업에는 아직 이미지를 보낼 수 없습니다. 이미지를 빼고 실행하세요.')
         if not {'id','role','revision','mode'}<=set(data) or set(data)-{'id','role','revision','mode','parent','assignment','instruction'}:raise ValueError('원격 실행 요청 오류')
         instruction=c.text(data['instruction'],'추가 지시',10000) if data.get('instruction') is not None else ''
         identifier=c.identifier(data['id']);task=c.detail(self.store,task_id)

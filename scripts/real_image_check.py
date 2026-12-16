@@ -1,0 +1,82 @@
+"""Do real Claude and Codex see an image pasted into a task's chat, and again in the run that continues it?
+
+The image is a random five-digit number that is written nowhere else, so naming it proves the image was read.
+Temporary project only. Consumes a small amount of quota.
+
+    python3 scripts/real_image_check.py [claude] [codex]
+"""
+import base64
+from pathlib import Path
+import random
+import struct
+import sys
+import tempfile
+import time
+import uuid
+import zlib
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kanban import attachments, collaboration as c, executions as runs  # noqa: E402
+from kanban.store import Store  # noqa: E402
+from kanban.workspace_artifacts import answers  # noqa: E402
+
+DIGITS = ('01110100011001110101110011000101110', '00100011000010000100001000010001110', '01110100010000100010001000100011111',
+          '11111000100010000010000011000101110', '00010001100101010010111110001000010', '11111100001111000001000011000101110',
+          '00110010001000011110100011000101110', '11111000010001000100010000100001000', '01110100011000101110100011000101110',
+          '01110100011000101111000010001001100')
+
+
+def picture(number, scale=12):
+    rows = []
+    for y in range(9):
+        row = ''.join('0' + (DIGITS[int(d)][(y - 1) * 5:(y - 1) * 5 + 5] if 0 < y < 8 else '00000') for d in number) + '0'
+        rows += [b'\0' + b''.join((b'\x10' if bit == '1' else b'\xff') * scale for bit in row)] * scale
+    width = (len(rows[0]) - 1)
+
+    def chunk(name, data):
+        return struct.pack('>I', len(data)) + name + data + struct.pack('>I', zlib.crc32(name + data))
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, len(rows), 8, 0, 0, 0, 0))
+            + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
+
+
+class Catalog:
+    def snapshot(self):
+        return {'tools': {name: {'models': [{'value': '', 'efforts': ['default', 'low']}]} for name in ('claude', 'codex')}}
+
+
+def main():
+    failed = False
+    for tool in [name for name in sys.argv[1:] if name in ('claude', 'codex')] or ['claude', 'codex']:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            project = root / 'project'
+            project.mkdir()
+            (project / 'README.md').write_text('QA\n')
+            for args in (('init',), ('config', 'user.name', 'QA'), ('config', 'user.email', 'qa@example.invalid'), ('add', '.'), ('commit', '-m', 'fixture')):
+                runs.git(project, *args)
+            store = Store(root / 'state' / 'qa.sqlite3')
+            board = store.create_board('QA', str(project))
+            assigned = dict(tool=tool, model='', effort='low')
+            task = c.create(store, dict(id=uuid.uuid4().hex, board_id=board['id'], title='QA', goal='사용자의 질문에 답한다.', roles={role: assigned for role in c.ROLES}))
+            manager = runs.Manager(store, Catalog())
+            number = ''.join(random.choice('0123456789') for _ in range(5))
+            name = attachments.save(store, dict(task_id=task['id'], data=base64.b64encode(picture(number)).decode()))['name']
+            try:
+                parent = None
+                for label, extra, question in (('첨부', dict(attachments=[name]), '첨부한 이미지에 무엇이 있는지 한 문장으로 설명하세요. 숫자는 답에 적지 마세요.'),
+                                               ('이어받기', {}, '앞에서 첨부한 이미지에 적힌 다섯 자리 숫자만 답하세요.')):
+                    run = manager.start(task['id'], dict(id=uuid.uuid4().hex, role='plan', revision=task['revision'], mode='read-only', instruction=question, **extra, **(dict(parent=parent) if parent else {})))
+                    started = time.monotonic()
+                    while run['status'] in runs.ACTIVE and time.monotonic() - started < 300:
+                        time.sleep(1)
+                        run = runs.detail(store, run['id'])
+                    parent, text = run['id'], answers(store, run['id']).strip()
+                    good = run['status'] == 'succeeded' and (label == '첨부' or number in text)
+                    failed |= not good
+                    print('%s %s · %s · %d초 · %s' % ('pass' if good else 'FAIL', tool, label, time.monotonic() - started, (run['error'] or text)[-200:].replace('\n', ' ')), flush=True)
+            finally:
+                manager.stop()
+    return int(failed)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -45,7 +45,7 @@ def command(run):
             '--tools', 'Read,Glob,Grep,Edit,Write' if edit else 'Read,Glob,Grep',
             '--allowedTools', 'Read,Glob,Grep,Edit,Write' if edit else 'Read,Glob,Grep',
             '--max-turns', '30', '--prompt-suggestions', 'false']
-    if run.get('images'):  # read access to this one report folder, nothing else outside the work copy
+    if run.get('images'):  # read access to this one report or attachment folder, nothing else outside the work copy
         args += ['--add-dir', str(Path(run['images'][0]).parent)]
     if run['effort'] != 'default':
         args += ['--effort', run['effort']]
@@ -149,7 +149,9 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
         workspace = prepare(store, run)
         from . import browser_check
         run['base_commit'],run['browser_folder']=runs.detail(store,run_id)['base_commit'],str(browser_check.folder(store,run_id))
-        run['images']=browser_check.images(store,run)
+        from . import attachments
+        attached,attached_text=attachments.handoff(store,run,runs.detail(store,run['parent_run']) if run.get('parent_run') else None)
+        run['images']=browser_check.images(store,run) or attached
         from .tool_runtime import descriptors
         run['mcp_servers']=descriptors(store,json.loads(run.get('manifest_snapshot') or '{}'),run['role'])
         if run['mcp_servers']:
@@ -169,7 +171,7 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
         prompt = ('당신은 ' + roles[run['role']] + ' 담당입니다. 아래 목표를 수행하세요.\n'
                   + ('현재 폴더는 별도 Git 작업본입니다. 이 폴더 안에서만 수정하고 원본 반영·커밋·푸시는 하지 마세요.\n'
                      if run['mode'] == 'worktree' and run.get('write_allowed',1) else '읽기 전용 작업입니다. 파일을 수정하거나 외부 작업을 실행하지 마세요.\n')
-                  + '허용되지 않은 작업이 필요하면 이유를 답변에 적으세요.\n\n' + common_rules + tools_prompt(json.loads(run.get('manifest_snapshot') or '{}'),run['role']) + run['goal'] + '\n\n' + run.get('handoff',''))
+                  + '허용되지 않은 작업이 필요하면 이유를 답변에 적으세요.\n\n' + common_rules + tools_prompt(json.loads(run.get('manifest_snapshot') or '{}'),run['role']) + run['goal'] + '\n\n' + run.get('handoff','') + attached_text)
         # Evidence of delivery, written when the prompt is final: the same pinned rules reach every
         # host through this one prompt; only the command-line adapter differs per host.
         import hashlib

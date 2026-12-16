@@ -10,7 +10,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
-from . import catalog, search, collaboration, model_catalog, executions, workspace_overview, project_manager
+from . import attachments, catalog, search, collaboration, model_catalog, executions, workspace_overview, project_manager
 from .execution_auth import Access
 from .obsidian import ObsidianSync, note_key
 from .store import ROOT, Store
@@ -127,6 +127,8 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         from . import task_report
                         build=task_report.page if path.endswith('report-html') else task_report.questions_page
                         return self.respond(200,build(store,query.get('id',[''])[0]).encode(),'text/html',page=True)
+                    if path == '/api/execution/attachment':
+                        return self.respond(200,*attachments.load(store,query.get('task',[''])[0],query.get('name',[''])[0]))
                     if path == '/api/execution/browser-shot':
                         from .browser_check import shot
                         return self.respond(200,shot(store,query.get('run',[''])[0],query.get('name',[''])[0]),'image/jpeg')
@@ -287,7 +289,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                 return self.respond(415, {'error': 'JSON required'})
             try:
                 size = int(self.headers.get('Content-Length', '0'))
-                if not 0 < size <= 1048576:
+                if not 0 < size <= (attachments.MAX_REQUEST if self.path == '/api/execution/attachment' else 1048576):
                     raise ValueError('요청 크기가 올바르지 않습니다.')
                 data = json.loads(self.rfile.read(size))
                 if not isinstance(data, dict):
@@ -325,6 +327,8 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         value=runner.terminals.release(data['id'],data['owner'])
                     elif path == '/api/execution/terminal-close' and set(data)=={'id','owner'}:
                         value=runner.terminals.close(data['id'],data['owner'])
+                    elif path == '/api/execution/attachment':
+                        value=attachments.save(store,data)
                     elif path == '/api/execution/notifications' and notifier:
                         value=notifier.configure(data)
                     elif path == '/api/execution/research-start' and research:

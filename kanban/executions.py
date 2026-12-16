@@ -8,7 +8,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import collaboration
+from . import attachments, collaboration
 from .model_transport import executable, MetadataError
 from .store import now
 
@@ -36,6 +36,7 @@ def migrate(db):
         # What the worker actually handed to the CLI: rule version/hash, prompt hash, access mode.
         'delivery': "TEXT NOT NULL DEFAULT '{}'",
         'manifest_snapshot': "TEXT NOT NULL DEFAULT '{}'",
+        'attachments': "TEXT NOT NULL DEFAULT '[]'",
         'device_id': "TEXT NOT NULL DEFAULT ''", 'remote_cursor': 'INTEGER NOT NULL DEFAULT 0'
     }.items():
         if name not in columns: db.execute('ALTER TABLE workspace_runs ADD COLUMN '+name+' '+definition)
@@ -57,6 +58,7 @@ def migrate(db):
 def row_value(row):
     item = dict(row)
     item.pop('request_payload', None)
+    item['attachments'] = json.loads(item['attachments'])
     return item
 
 
@@ -74,7 +76,7 @@ def listing(store, task_id):
     with store.connect() as db:
         return [row_value(r) for r in db.execute(
             'SELECT id,task_id,role,tool,model,effort,mode,workspace,status,created_at,finished_at,'
-            'exit_code,error,base_commit,session_id,parent_run,flow_id,failure_kind,device_id,instruction FROM workspace_runs '
+            'exit_code,error,base_commit,session_id,parent_run,flow_id,failure_kind,device_id,instruction,attachments FROM workspace_runs '
             'WHERE task_id=? ORDER BY created_at DESC LIMIT 50', (task_id,))]
 
 
@@ -163,7 +165,7 @@ class Manager:
         return None
 
     def start(self, task_id, data, *, flow_id=None, write_allowed=None, context="", validation_args=None):
-        if not {'id','role','revision','mode'} <= set(data) or set(data)-{'id','role','revision','mode','parent','assignment','instruction'}:
+        if not {'id','role','revision','mode'} <= set(data) or set(data)-{'id','role','revision','mode','parent','assignment','instruction','attachments'}:
             raise ValueError('실행 요청이 올바르지 않습니다.')
         instruction=collaboration.text(data['instruction'],'추가 지시',10000) if data.get('instruction') is not None else ''
         run_id = collaboration.identifier(data['id'])
@@ -208,6 +210,7 @@ class Manager:
                 chosen = next((m for m in models if m['value'] == selected['model']), None)
                 if chosen is None or selected['effort'] not in chosen['efforts']:
                     raise ValueError('모델·노력 목록을 새로고침하고 담당 설정을 확인하세요.')
+            attached = attachments.check(self.store,task_id,data['attachments'],selected['tool']) if 'attachments' in data else []
             with self.store.connect() as db:
                 board = db.execute('SELECT directory,device_id FROM boards WHERE id=?', (task['board_id'],)).fetchone()
             if not board or board['device_id']:
@@ -275,7 +278,7 @@ class Manager:
                          task['goal'], str(project), data['mode'], stamp, payload))
                     db.execute('UPDATE workspace_runs SET manifest_snapshot=? WHERE id=?',(json.dumps(manifest,ensure_ascii=False),run_id))
                     db.execute('UPDATE workspace_runs SET policy_snapshot=? WHERE id=?', (json.dumps(policy, ensure_ascii=False), run_id))
-                    db.execute('UPDATE workspace_runs SET validation_args=?,instruction=? WHERE id=?',(json.dumps(validation_args or []),instruction,run_id))
+                    db.execute('UPDATE workspace_runs SET validation_args=?,instruction=?,attachments=? WHERE id=?',(json.dumps(validation_args or []),instruction,json.dumps(attached),run_id))
                     db.execute('UPDATE workspace_runs SET parent_run=?,workspace_key=?,handoff=?,flow_id=?,write_allowed=? WHERE id=?',
                                (parent['id'] if parent else None,key,handoff,flow_id,int(write_allowed if write_allowed is not None else data['mode']=='worktree'),run_id))
                 env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent.parent), PYTHONDONTWRITEBYTECODE='1')
