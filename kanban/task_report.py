@@ -13,6 +13,7 @@ from .workspace_artifacts import answers, patch_bytes
 
 FOLDER = REPORT_FOLDERS[1]
 ROLE = dict(plan='설계', code='구현', test='테스트', review='검수', preparation='작업 준비', validate='검증 명령', browser='브라우저 확인')
+VALIDATION = {'pass': '통과', 'empty': '실행된 테스트 0건 (통과로 세지 않음)', 'fail': '실패'}
 TOOL = dict(claude='Claude Code', codex='Codex', ollama='Ollama', validator='검증 명령')
 STATUS = dict(running='진행 중', waiting_capacity='실행 대기', paused='일시정지', needs_model='담당 선택 필요', awaiting_plan='계획 확인 필요',
               awaiting_approval='변경 확인 필요', applying='반영 중', applied='원본 반영 완료', cancelled='종료됨', failed='실패',
@@ -110,7 +111,7 @@ def build(store, task_id):
             lines += ['', '```diff'] + (patch[:MAX_DIFF] + ('\n… (이하 생략 · 전체는 작업 화면의 변경·검증 탭에서 확인)' if len(patch) > MAX_DIFF else '')).replace('```', '` ` `').splitlines() + ['```']
         else:
             lines += [note]
-        lines += ['', '## 검증과 검수', '', '- 검증 명령: `' + ' '.join(flow['validation']).replace('`', "'") + '`', '- 자동 수정: %d회 (최대 %d회)' % (flow.get('retries', 0), flow.get('max_retries', 0))]
+        lines += ['', '## 검증과 검수', '', '- 검증 명령: `' + ' '.join(flow['validation']).replace('`', "'") + '`', '- 프로그램 검증 결과: ' + VALIDATION.get(workflows.validation_result(flow), '이 코드의 결과 기록 없음'), '- 자동 수정: %d회 (최대 %d회)' % (flow.get('retries', 0), flow.get('max_retries', 0))]
         if (flow.get('review') or {}).get('summary'):
             lines += ['- 검수 판단: ' + ('결함 없음 · AI가 확인하지 못한 항목은 사용자가 직접 확인' if flow['review'].get('confirmed_by_user') else '승인'), ''] + _quote(str(flow['review']['summary']))
         elif flow.get('feedback'):

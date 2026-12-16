@@ -45,6 +45,25 @@ def confirmed_text(state):
     return '사용자가 지금과 같은 코드에서 직접 확인한 항목 (확인하지 못한 항목으로 다시 보고하지 마세요):\n'+''.join('- '+i['item']+(' / 메모: '+i['note'] if i['note'] else '')+'\n' for i in items)
 
 
+def no_tests(store,run_id):
+    """Whether a finished validation command reported that it ran no test at all."""
+    with store.connect() as db:rows=db.execute("SELECT text FROM workspace_run_output WHERE run_id=? AND channel='stdout' ORDER BY seq DESC LIMIT 5",(run_id,)).fetchall()
+    for row in rows:
+        try:value=json.loads(row['text'])
+        except ValueError:continue
+        if isinstance(value,dict) and value.get('type')=='turn.completed':return value.get('tests')==0
+    return False
+
+
+def validation_result(state):
+    """pass, empty (the command ran no test) or fail for exactly the code that is verified now; None when not checked."""
+    result=state.get('validation_result')
+    return result['result'] if result and result['digest']==state.get('verified_digest') else None
+
+
+NO_TESTS_TEXT='검증 명령은 오류 없이 끝났지만 실행된 테스트가 0건입니다. 프로그램 검증을 통과한 근거로 쓰지 마세요. 테스트가 없다는 사실만으로 실패 판정하지 말고(목표나 계획이 테스트 작성을 요구한 경우는 제외), 목표 충족 여부를 직접 확인하세요.\n'
+
+
 def migrate(db):
     db.execute('''CREATE TABLE IF NOT EXISTS workspace_flows(
         id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES collaboration_tasks(id),
@@ -153,7 +172,7 @@ class Engine:
         if state['stage']=='plan':text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. 사용자가 확인한 계획만 구현합니다.\n'
         if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
-        if state['stage'] in ('test','review'):text+=browser_check.context(self.store,state)+confirmed_text(state)
+        if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+browser_check.context(self.store,state)+confirmed_text(state)
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
         if state.get('feedback'):text+='직전 검증·검수 결과:\n'+state['feedback'][-12000:]+'\n'
@@ -230,6 +249,7 @@ class Engine:
                     if run.get('failure_kind')=='validation_environment':
                         state.update(status='paused',error='검증 실행 환경을 준비해야 합니다. Gradle 잠금 소켓·도구 설치·오프라인 의존성을 실행 로그에서 확인하세요. 자동 코드 수정은 시작하지 않았습니다.')
                         self._save(state);return
+                    state['validation_result']=dict(result='fail',digest=state['verified_digest'],run_id=run['id'])
                     batch=runs.output(self.store,run['id']);feedback=''.join(e['text'] for e in batch['events'])[-12000:]
                     self._retry(state,feedback);return
                 state.update(status='needs_model' if run.get('failure_kind') in ('quota','rate_limit') else 'paused',error=run.get('error') or 'AI 실행이 완료되지 않았습니다. 담당을 선택해 이어받을 수 있습니다.')
@@ -268,7 +288,10 @@ class Engine:
                 state['verified_digest']=snapshot['digest']
             elif snapshot['digest']!=state.get('verified_digest'):
                 state.update(status='paused',restart_code=True,error='검증 이후 코드가 바뀌었습니다. 수정 단계부터 다시 검증하세요.');self._save(state);return
-            if state['stage']=='validate':state['feedback']='검증 명령 종료 코드 0. '+ ' '.join(state['validation'])
+            if state['stage']=='validate':
+                empty=no_tests(self.store,run['id'])
+                state['validation_result']=dict(result='empty' if empty else 'pass',digest=snapshot['digest'],run_id=run['id'])
+                state['feedback']=('실행된 테스트 0건. ' if empty else '검증 명령 종료 코드 0. ')+' '.join(state['validation'])
             if state['stage']=='browser':
                 report=browser_check.load(self.store,run['id'])
                 if not report:raise ValueError('브라우저 확인 결과를 찾을 수 없습니다. 재개하면 다시 확인합니다.')

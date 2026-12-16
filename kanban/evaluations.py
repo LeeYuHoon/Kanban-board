@@ -45,7 +45,7 @@ def evidence(store,flow_id,release_id):
     validations=[r for stage,r in attempts if stage=='validate']
     reviewed=[r for stage,r in attempts if stage=='review']
     used=[r for stage,r in attempts if stage==selected[0]['role'] and any(s.get('release_id')==release_id for s in json.loads(r.get('manifest_snapshot') or '{}').get('selections',[]))]
-    valid=bool(finished and validations and validations[-1]['status']=='succeeded' and reviewed and reviewed[-1]['status']=='succeeded' and used)
+    valid=bool(finished and validations and validations[-1]['status']=='succeeded' and not workflows.no_tests(store,validations[-1]['id']) and reviewed and reviewed[-1]['status']=='succeeded' and used)
     if valid and capture(attempts[-1][1]['workspace'])['digest']!=flow.get('verified_digest'):raise ValueError('검증 이후 시험 작업본이 변경되었습니다.')
     elapsed=sum(max(0,(datetime.fromisoformat(r['finished_at'])-datetime.fromisoformat(r['created_at'])).total_seconds()) for _,r in attempts if r.get('finished_at'))
     policy=policies.snapshot(store,task['id']) or {}

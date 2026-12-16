@@ -101,6 +101,31 @@ class BrowserTests(unittest.TestCase):
         self.assertFalse(report['passed'])
         self.assertIn('응답하지 않아', report['pages'][0]['problems'][0])
 
+    def test_content_hidden_inside_a_box_is_noted(self):
+        rows = ''.join('<p style="height:40px;margin:0">행 %d</p>' % i for i in range(1, 6))
+        box = '<div class="%s" style="width:300px;height:120px;%s">%s</div>'
+        page = (HEAD % 'x' + box % ('scroll', 'overflow:auto', rows) + box % ('cut', 'overflow:hidden', rows) + box % ('open', '', rows)
+                + '<div class="wide" style="width:200px;overflow-x:auto"><div style="width:600px;display:flex"><span style="width:400px">왼쪽</span><span>오른쪽 열</span></div></div>')
+        desktop, mobile = self.check(self.site(index_html=page))['pages']
+        self.assertEqual(desktop['problems'] + mobile['problems'], [], 'hidden content is a note, never a failure')
+        notes = [n for n in desktop['notes'] if '가려져' in n]
+        self.assertEqual(len(notes), 3, notes)
+        self.assertIn('안쪽 스크롤 영역 div.scroll에 80px가 가려져 캡처에 보이지 않습니다: “행 4”부터.', notes[0])
+        self.assertIn('넘침을 자르는 영역 div.cut에 80px', notes[1])
+        self.assertIn('“오른쪽 열”부터', notes[2])
+        self.assertFalse([n for n in mobile['notes'] if 'div.wide' in n], 'sideways scrolling is the normal way to show a table on a phone')
+
+    def test_deliberately_hidden_content_is_not_noted(self):
+        line = 'style="width:200px;overflow:hidden;%s"'
+        page = (HEAD % 'x' + '<h1>제목</h1><div ' + line % 'white-space:nowrap;text-overflow:ellipsis' + '>' + '긴 글 ' * 60 + '</div>'
+                '<div ' + line % 'display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2' + '>' + '긴 글 ' * 60 + '</div>'
+                '<div ' + line % 'height:0' + '>접힌 내용</div><span style="position:absolute;width:1px;height:1px;overflow:hidden">화면 낭독기용 안내 문구</span>'
+                '<details><summary>더 보기</summary><div style="height:30px;overflow:auto"><p style="height:200px">가</p><p>나</p></div></details>'
+                '<textarea style="height:30px">' + '줄\n' * 30 + '</textarea>'
+                '<div style="width:200px;height:60px;overflow:hidden"><p>보임</p><div style="height:300px;background:#eee"></div></div>')
+        for shown in self.check(self.site(index_html=page))['pages']:
+            self.assertEqual(shown['notes'], [])
+
     def test_the_page_cannot_reach_the_internet_or_other_local_servers(self):
         hits = []
 

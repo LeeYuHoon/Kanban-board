@@ -380,9 +380,22 @@ const root=document.documentElement,seen=e=>{const s=getComputedStyle(e),b=e.get
 const width=root.clientWidth,all=document.body?[...document.body.querySelectorAll('*')].slice(0,5000):[];
 const name=e=>e.tagName.toLowerCase()+(e.id?'#'+e.id:'')+(typeof e.className==='string'&&e.className.trim()?'.'+e.className.trim().split(/\s+/)[0]:'');
 const overflow=root.scrollWidth-width;
+const hidden=[];let left=3000;
+for(const e of all){
+const s=getComputedStyle(e);
+if(hidden.length>=5||left<=0||/^(TEXTAREA|SELECT)$/.test(e.tagName)||e.clientWidth<20||e.clientHeight<10||!seen(e)||s.webkitLineClamp!=='none')continue;
+const down=s.overflowY!=='visible'&&e.scrollHeight-e.clientHeight>=16,side=!__MOBILE__&&s.overflowX!=='visible'&&s.textOverflow!=='ellipsis'&&e.scrollWidth-e.clientWidth>=16;
+if(!down&&!side)continue;
+const b=e.getBoundingClientRect(),top=b.top+e.clientTop,start=b.left+e.clientLeft,walk=document.createTreeWalker(e,NodeFilter.SHOW_TEXT),range=document.createRange();
+for(let n;(n=walk.nextNode())&&left-->0;){
+if(!n.data.trim()||!n.parentElement.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))continue;
+range.selectNodeContents(n);const r=range.getBoundingClientRect();if(!r.width||!r.height)continue;
+const below=down&&r.top>=top+e.clientHeight-2,right=side&&r.left>=start+e.clientWidth-2;
+if(below||right){const way=below?s.overflowY:s.overflowX;hidden.push({name:name(e),scroll:way==='auto'||way==='scroll',down:below,size:below?e.scrollHeight-e.clientHeight:e.scrollWidth-e.clientWidth,text:n.data.trim().slice(0,60)});break;}
+}}
 return {title:document.title.slice(0,200),text:(document.body?.innerText||'').trim().length,
 visual:all.some(e=>/^(IMG|SVG|CANVAS|VIDEO|INPUT|BUTTON|TEXTAREA|SELECT|IFRAME)$/i.test(e.tagName)&&seen(e))||all.some(e=>getComputedStyle(e).backgroundImage!=='none'&&seen(e)),
-overflow,wide:overflow>1?all.filter(e=>seen(e)&&e.getBoundingClientRect().right+scrollX>width+1).slice(0,5).map(name):[],
+hidden,overflow,wide:overflow>1?all.filter(e=>seen(e)&&e.getBoundingClientRect().right+scrollX>width+1).slice(0,5).map(name):[],
 broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth&&(i.getAttribute('src')||'')).slice(0,5).map(i=>i.getAttribute('src').slice(0,200)),
 viewport:!!document.querySelector('meta[name=viewport]'),height:Math.max(root.scrollHeight,document.body?.scrollHeight||0)};})()'''
 
@@ -411,7 +424,7 @@ def inspect(browser, origin, path, viewport, target):
         elif not browser.wait('Page.loadEventFired', 15):
             page['notes'].append('15초 안에 페이지 로딩이 끝나지 않았습니다.')
         browser.drain(1)
-        measured = browser.call('Runtime.evaluate', session, seconds=10, expression=MEASURE, returnByValue=True)['result'].get('value')
+        measured = browser.call('Runtime.evaluate', session, seconds=10, expression=MEASURE.replace('__MOBILE__', 'true' if mobile else 'false'), returnByValue=True)['result'].get('value')
         if not page['problems']:
             size = min(4000, max(height, (measured or {}).get('height') or height))
             data = browser.call('Page.captureScreenshot', session, seconds=20, format='jpeg', quality=75, captureBeyondViewport=True,
@@ -468,6 +481,10 @@ def inspect(browser, origin, path, viewport, target):
             errors.append('화면이 비어 있습니다.')
         if measured['overflow'] > 1:
             page['notes'].append('가로로 %dpx 넘칩니다: %s' % (measured['overflow'], clip(', '.join(measured['wide']) or '요소 확인 필요')))
+        for item in measured['hidden']:
+            page['notes'].append('%s 영역 %s에 %dpx가 가려져 캡처에 보이지 않습니다: “%s”부터. %s' % (
+                '안쪽 스크롤' if item['scroll'] else '넘침을 자르는', clip(item['name'], 80), item['size'], clip(item['text'], 60),
+                '더 있다는 것을 사용자가 알 수 있는지 확인하세요.' if item['scroll'] else '스크롤로도 볼 수 없으니 의도한 것인지 확인하세요.'))
         if measured['broken']:
             page['notes'].append('깨진 이미지: ' + clip(', '.join(measured['broken'])))
         if mobile and not measured['viewport']:

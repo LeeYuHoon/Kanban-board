@@ -2,6 +2,7 @@
 import codecs
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import signal
@@ -20,6 +21,19 @@ def arguments(value):
         if len(value)>38 or '--daemon' in value or '--refresh-dependencies' in value:raise ValueError('Gradle 검증은 오프라인·데몬 없이 실행합니다.')
         value=[*value,*[flag for flag in ('--offline','--no-daemon') if flag not in value]]
     return value
+
+
+# What common test runners print when they ran nothing, and when they did run something.
+NO_TESTS=re.compile(r"""^Ran\ 0\ tests\ in|^NO\ TESTS\ RAN|^=*\s*no\ tests\ ran\ in|^collected\ 0\ items|^(?:\#|ℹ)\ tests\ 0\s*$
+    |^running\ 0\ tests|\[no\ test\ files\]|no\ tests\ to\ run|\bExecuted\ 0\ tests|^\s*No\ test(?:s|\ files)\ found""",re.M|re.X)
+SOME_TESTS=re.compile(r"""^Ran\ [1-9]\d*\ tests?\ in|^collected\ [1-9]|^(?:\#|ℹ)\ tests\ [1-9]|^running\ [1-9]\d*\ tests?|\bExecuted\ [1-9]\d*\ tests?
+    |\b[1-9]\d*\ (?:passed|failed|passing|failing|skipped)\b|^(?:---\ )?(?:PASS|FAIL):|^ok\s+\S+\s+(?:[\d.]+s|\(cached\))(?!.*\[no\ tests)""",re.M|re.X)
+
+
+def ran_nothing(output):
+    """True only when a known runner says it ran no test and no other runner in the output ran one."""
+    output=re.sub(r'\x1b\[[0-9;]*m','',output)
+    return bool(NO_TESTS.search(output)) and not SOME_TESTS.search(output)
 
 
 def profile(workspace,temporary):
@@ -79,6 +93,12 @@ def main(argv):
         output=tail.decode('utf-8','replace')
         if args[0] in ('gradle','./gradlew') and 'FileLockContentionHandler' in output and 'Operation not permitted' in output:
             error=dict(code='validation_environment',message='Gradle 내부 잠금 소켓이 현재 네트워크 차단 정책과 충돌합니다. 코드 수정으로 해결할 수 없습니다. 별도 격리 실행 환경을 준비하세요.')
+        # unittest (3.12+) and pytest exit with 5 when there is no test. Nothing is broken then, so there
+        # is nothing for the AI to fix; the caller must still not present it as a passed check.
+        empty=code in (0,5) and count<=200000 and ran_nothing(output)
+        if empty:
+            emit({'type':'item.completed','item':{'type':'command_output','text':'실행된 테스트가 0건입니다. 검증 통과로 세지 않습니다.\n'}})
+            emit({'type':'turn.completed','tests':0});return 0
         emit({'type':'turn.completed'} if code==0 else {'type':'turn.failed','error':error})
         return code
 

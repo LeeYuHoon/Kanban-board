@@ -10,6 +10,7 @@ import uuid
 from . import collaboration as c, executions as runs, workflows, policies, task_routing
 from .workspace_artifacts import capture, patch_bytes, answers
 from .validation_worker import arguments
+from .workflows import NO_TESTS_TEXT,no_tests
 from .store import now
 
 
@@ -264,14 +265,14 @@ class Engine:
                     if not state.get('integration_run'):
                         validating=state['status']=='validating'
                         identifier=state.setdefault('pending_integration_run',uuid.uuid4().hex);self.save(state)
-                        run=self.runner.start(state['integration_task'],dict(id=identifier,role='test' if validating else 'review',revision=1,mode='read-only'),validation_args=state['validation'] if validating else None,write_allowed=False,context='' if validating else '검수 결과를 JSON 하나로 답하세요: {"approved": true 또는 false, "summary": "판단 근거"}. 통합 목표와 프로그램 검증 결과를 확인하세요.')
+                        run=self.runner.start(state['integration_task'],dict(id=identifier,role='test' if validating else 'review',revision=1,mode='read-only'),validation_args=state['validation'] if validating else None,write_allowed=False,context='' if validating else (NO_TESTS_TEXT if state.get('no_tests') else '')+'검수 결과를 JSON 하나로 답하세요: {"approved": true 또는 false, "summary": "판단 근거"}. 통합 목표와 프로그램 검증 결과를 확인하세요.')
                         state.update(integration_run=run['id']);state.pop('pending_integration_run',None);self.save(state);return
                     run=runs.detail(self.store,state['integration_run'])
                     if run['status'] in runs.ACTIVE or run['id'] in self.runner.children:return
                     if run['status']!='succeeded':raise ValueError('통합 검증 또는 독립 검수가 실패했습니다. 책임 작업에 재할당하세요.')
                     if capture(state['integration'])['digest']!=state['integration_digest']:raise ValueError('검증 중 통합 작업본이 변경되었습니다.')
                     if state['status']=='validating':
-                        state.update(status='reviewing',integration_run=None);self.save(state);return
+                        state.update(status='reviewing',integration_run=None,no_tests=no_tests(self.store,run['id']));self.save(state);return
                     text=answers(self.store,run['id'],final_only=True).strip()
                     if text.startswith('```'):text='\n'.join(text.splitlines()[1:-1])
                     review=json.loads(text)

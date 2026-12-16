@@ -73,6 +73,19 @@ await step('390px에서 가로로 넘치지 않음',async()=>{
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(shots)await page.screenshot({path:path.join(out,'review-390.png'),fullPage:true});
 });
+await step('검증 결과가 통과와 테스트 0건을 구분해 보임',async()=>{
+ await page.setViewportSize({width:1440,height:900});
+ assert.match(await page.locator('#flow-evidence').textContent(),/프로그램 검증통과 · python3 -m unittest test_app/);
+ await json('execution/flow-action/'+flow,'POST',{action:'cancel'});
+ const roles=(await json('collaboration/tasks/'+task.id)).body.roles;
+ task=(await json('collaboration/tasks','POST',{id:id(),board_id:board.id,title:'테스트 없는 작업',goal:'ANSWER를 42로 바꾼다',roles})).body;flow=id();
+ assert.equal((await json('execution/flows/'+task.id,'POST',{id:flow,revision:task.revision,validation:['python3','-m','unittest','app'],max_retries:1})).status,200);
+ const planned=await reach('awaiting_plan');await json('execution/flow-action/'+flow,'POST',{action:'plan',revision:planned.plan_revision,text:planned.plan,approve:true});
+ const state=await reach('awaiting_approval');assert.equal(state.validation_result.result,'empty');assert.equal(state.retries,0);
+ await page.goto(base+'/#task/'+task.id+'/review');await page.waitForFunction(()=>document.querySelector('#flow-evidence')?.textContent.includes('실행된 테스트 0건 · 통과로 세지 않음'));
+ assert.match(await page.locator('#review-state').textContent(),/실행한 테스트는 0건/);
+ if(shots)await page.screenshot({path:path.join(out,'no-tests.png'),fullPage:true});
+});
 await step('콘솔·페이지 오류 없음',async()=>{assert.equal(errors.join('\n'),'');});
 }catch(e){results.push(['FAIL','실행 중단',e.message]);console.error(e);if(stderr)console.error(stderr.slice(-2000));}
 finally{await browser?.close();await stop();fs.rmSync(temp,{recursive:true,force:true});

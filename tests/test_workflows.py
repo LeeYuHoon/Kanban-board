@@ -59,6 +59,27 @@ class WorkflowTests(fixture.ExecutionTests):
             time.sleep(.04)
         self.fail('flow timeout '+repr(flow))
 
+    def test_a_command_that_runs_no_test_is_not_reported_as_passed(self):
+        from kanban import task_report
+        task,old,data=self.flow();self.engine.pause(old['id'],cancel=True)
+        prompts=[];real=self.manager.start
+        def start(*args,**kwargs):
+            prompts.append(kwargs.get('context') or '');return real(*args,**kwargs)
+        with patch.object(self.manager,'start',side_effect=start):
+            flow=self.complete_flow(self.engine.create(task['id'],dict(data,id=uuid.uuid4().hex,validation=['python3','-m','unittest','app'])))
+        self.assertEqual((flow['status'],flow['retries']),('awaiting_approval',0),'nothing is broken, so nothing is sent back')
+        self.assertEqual(w.validation_result(flow),'empty')
+        self.assertEqual([w.NO_TESTS_TEXT in p for p in prompts],[False,False,False,True,True],'only the test and review AI are told')
+        self.assertIn('실행된 테스트 0건 (통과로 세지 않음)',str(task_report.build(self.store,task['id'])))
+        self.assertIsNone(w.validation_result(dict(flow,verified_digest='other code')))
+
+    def test_validation_result_follows_the_command(self):
+        task,flow,data=self.flow();self.assertIsNone(w.validation_result(flow))
+        flow=self.complete_flow(flow);self.assertEqual(w.validation_result(flow),'pass')
+        task,flow,data=self.flow();self.engine.pause(flow['id'],cancel=True)
+        flow=self.complete_flow(self.engine.create(task['id'],dict(data,id=uuid.uuid4().hex,validation=['python3','-c','raise SystemExit(5)'])))
+        self.assertEqual((flow['status'],w.validation_result(flow)),('paused','fail'),'exit code 5 alone is a failure')
+
     def test_preparation_runs_read_only_and_automatically_hands_off_to_plan(self):
         from tests.test_team_preparation import BRIEF
         task,old,data=self.flow()
