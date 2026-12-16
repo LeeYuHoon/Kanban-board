@@ -231,6 +231,26 @@ class BoardTests(Base):
         self.flow(b, 'applied', 'review')
         self.assertEqual(self.view()['epics'][0]['status'], 'done')
 
+    def test_archiving_finished_work_keeps_the_progress(self):
+        epic, done, dropped, left = self.epic(), self.task('끝낸 작업'), self.task('그만둔 작업'), self.task('남은 작업')
+        for task in (done, dropped):
+            self.plan(task, epic)
+        self.plan(left, epic, depends=[done])
+        self.flow(done, 'applied', 'review')
+        for task in (done, dropped):
+            c.update(self.store, task['id'], dict(revision=task['revision'], archived=True))
+        view = self.view()
+        for summary in (view['summary'], view['epics'][0]['summary']):
+            self.assertEqual((summary['done'], summary['all'], summary['progress']), (1, 2, 50))
+        self.assertEqual({t['title']: t['archived'] for t in view['tasks']}, {'끝낸 작업': True, '남은 작업': False})
+        self.assertEqual(self.item(left)['state'], 'ready')
+        self.assertEqual([entry['title'] for entry in view['queue']], ['남은 작업'])
+        self.assertEqual(view['risks'], [])
+        self.flow(left, 'applied', 'review')
+        self.assertEqual(self.view()['epics'][0]['status'], 'done')
+        c.update(self.store, left['id'], dict(revision=left['revision'], archived=True))
+        self.assertEqual((self.view()['epics'][0]['status'], self.view()['summary']['progress']), ('done', 100))
+
     def test_risks_report_stopped_out_of_order_and_stale_work(self):
         base, early, stopped, stale = self.task('기반'), self.task('먼저 시작'), self.task('멈춤'), self.task('오래 대기')
         self.plan(early, depends=[base])

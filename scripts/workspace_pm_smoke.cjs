@@ -227,6 +227,17 @@ await step('좁은 화면에서 가로로 넘치지 않음',async()=>{
  assert.ok(overflow<=1,'가로 넘침 '+overflow+'px');
  await page.setViewportSize({width:1440,height:900});
 });
+await step('완료한 작업을 보관해도 진행률이 유지되고 보관됨으로 표시됨',async()=>{
+ const seed=(await json('collaboration/tasks/'+third.id)).body;
+ const made=(await json('collaboration/tasks','POST',{id:[...Array(32)].map(()=>Math.floor(Math.random()*16).toString(16)).join(''),board_id:seed.board_id,title:'반영한 작업',goal:'끝낸 일',roles:seed.roles})).body;
+ const {execFileSync}=require('node:child_process'),database=execFileSync('find',[temp,'-name','*.sqlite3'],{encoding:'utf8'}).trim().split('\n')[0];
+ execFileSync('python3',['-c',"import json,sqlite3,sys,uuid\ndb=sqlite3.connect(sys.argv[1],timeout=20)\ni=uuid.uuid4().hex\ndb.execute('INSERT INTO workspace_flows VALUES (?,?,?,?,?,?)',(i,sys.argv[2],'applied',json.dumps(dict(id=i,task_id=sys.argv[2],status='applied',stage='review')),'{}','2026-01-01T00:00:00+00:00'))\ndb.commit()",database,made.id]);
+ const board=async()=>(await json('collaboration/pm?board='+seed.board_id)).body,before=(await board()).summary;
+ assert.equal((await json('collaboration/tasks/'+made.id,'PATCH',{revision:made.revision,archived:true})).status,200);
+ assert.deepEqual((await board()).summary,before);assert.ok(before.done>=1);
+ await open();assert.match(await row('반영한 작업').textContent(),/완료.*보관됨/s);assert.equal(await row('반영한 작업').locator('[data-pm=plan]').count(),0);
+ if(shots)await page.screenshot({path:path.join(out,'pm-archived.png'),fullPage:true});
+});
 await step('콘솔·페이지 오류 없음',async()=>{assert.equal(errors.join('\n'),'');});
 }catch(e){results.push(['FAIL','실행 중단',e.message]);console.error(e);if(stderr)console.error(stderr.slice(-2000));}
 finally{await browser?.close();await stop();fs.rmSync(temp,{recursive:true,force:true});

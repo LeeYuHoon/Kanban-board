@@ -37,6 +37,8 @@ def phase(item):
     graph = item.get('graph_status')
     if state in RUNNING or graph in GRAPH_RUNNING:
         return 'running'
+    if graph == 'applied' and not item.get('flow_status'):
+        return 'done'  # a later question that failed does not undo what was applied
     if state in ATTENTION or graph in GRAPH_ATTENTION:
         return 'attention'
     if item.get('flow_status') == 'applied' or graph == 'applied':
@@ -118,18 +120,18 @@ def classify(boards):
     return result
 
 
-def _enriched(db, archived):
+def _enriched(db, archived, board=''):
     internal = {row['id'] for row in db.execute("SELECT id FROM boards WHERE origin='internal'")}
     items = [c.decode(row) for row in db.execute('''SELECT id,board_id,title,goal,roles,status,archived,
-        revision,created_at,updated_at FROM collaboration_tasks WHERE archived=?
-        ORDER BY created_at DESC,id DESC''', (int(archived),))]
+        revision,created_at,updated_at FROM collaboration_tasks WHERE archived=? AND (?='' OR board_id=?)
+        ORDER BY created_at DESC,id DESC''', (int(archived), board, board))]
     for item in items:
         goal = item.pop('goal')
         item['summary'] = ' '.join(attachments.plain(goal).split())[:160]
         c.attach_status(db, item)
-        graph = db.execute('SELECT document FROM task_graphs WHERE task_id=? ORDER BY updated_at DESC LIMIT 1', (item['id'],)).fetchone()
+        graph = db.execute('SELECT document,updated_at FROM task_graphs WHERE task_id=? ORDER BY updated_at DESC LIMIT 1', (item['id'],)).fetchone()
         item['graph_status'] = json.loads(graph['document']).get('status') if graph else None
-        if item['graph_status'] == 'cancelled':
+        if item['graph_status'] == 'cancelled' or item['graph_status'] == 'applied' and c.changed_since(db, item['id'], graph['updated_at']):
             item['graph_status'] = None
         item['phase'] = phase(item)
         # A sub-task or trial whose own work is finished is applied, checked or given up by its parent.

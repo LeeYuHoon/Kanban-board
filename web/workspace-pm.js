@@ -24,7 +24,7 @@ const WorkspacePM = (() => {
   const byId=id=>data.tasks.find(t=>t.id===id);
 
   function planForm(task){
-   const others=data.tasks.filter(t=>t.id!==task.id),chosen=new Set(task.depends_on.map(d=>d.id));
+   const others=data.tasks.filter(t=>t.id!==task.id&&!t.archived),chosen=new Set(task.depends_on.map(d=>d.id));
    const epics=data.epics.filter(e=>!e.closed||e.id===task.epic_id);
    return '<form class="pm-form" data-pm-plan="'+esc(task.id)+'" data-revision="'+task.plan_revision+'">'+
     '<div class="pm-form-row"><label>우선순위<select name="priority">'+Object.entries(data.priorities).map(([k,v])=>'<option value="'+k+'"'+(Number(k)===task.priority?' selected':'')+'>P'+k+' · '+esc(v)+'</option>').join('')+'</select></label>'+
@@ -37,7 +37,7 @@ const WorkspacePM = (() => {
   function taskRow(task){
    const waiting=task.depends_on.filter(d=>task.blocked_by.includes(d.id)),met=task.depends_on.filter(d=>!task.blocked_by.includes(d.id));
    const detail=[waiting.length?'<span class="pm-waiting">선행 대기: '+waiting.map(d=>esc(d.title)+(d.archived?' (보관됨)':'')).join(', ')+'</span>':'',met.length?'선행 완료: '+met.map(d=>esc(d.title)).join(', '):'',task.dependents.length?'이 작업을 기다리는 작업 '+task.dependents.length+'개':'',task.out_of_order?'<span class="pm-waiting">선행 작업보다 먼저 시작함</span>':''].filter(Boolean).join(' · ');
-   return '<div class="pm-task" data-task="'+esc(task.id)+'"><div class="pm-task-line">'+priority(task.effective_priority,task.effective_priority!==task.priority)+'<div class="pm-task-title"><a href="/#task/'+esc(task.id)+'">'+esc(task.title)+'</a>'+(detail?'<small>'+detail+'</small>':'')+'</div><span class="tag '+TONE[task.state]+'">'+STATE[task.state]+'</span><button type="button" class="quiet small" data-pm="plan" data-id="'+esc(task.id)+'" aria-expanded="'+(editing===task.id)+'">계획 수정</button></div>'+(editing===task.id?planForm(task):'')+'</div>';
+   return '<div class="pm-task" data-task="'+esc(task.id)+'"><div class="pm-task-line">'+priority(task.effective_priority,task.effective_priority!==task.priority)+'<div class="pm-task-title"><a href="/#task/'+esc(task.id)+'">'+esc(task.title)+'</a>'+(detail?'<small>'+detail+'</small>':'')+'</div><span class="tag '+TONE[task.state]+'">'+STATE[task.state]+'</span>'+(task.archived?'<span class="tag">보관됨</span>':'<button type="button" class="quiet small" data-pm="plan" data-id="'+esc(task.id)+'" aria-expanded="'+(editing===task.id)+'">계획 수정</button>')+'</div>'+(editing===task.id?planForm(task):'')+'</div>';
   }
   function epicEditor(epic){
    return '<form class="pm-form" data-pm-epic="'+esc(epic?.id||'')+'" data-revision="'+(epic?.revision||0)+'"><label>에픽 이름<input name="title" required maxlength="120" autocomplete="off" value="'+esc(epic?.title||'')+'" placeholder="예: 결제 기능 출시"></label><label>목표 — 이 에픽이 끝났다고 볼 수 있는 상태<textarea name="objective" required maxlength="4000" rows="3">'+esc(epic?.objective||'')+'</textarea></label>'+(epic?'<label class="check"><input type="checkbox" name="closed"'+(epic.closed?' checked':'')+'> 에픽 닫기 (새 작업을 추가하지 않음)</label>':'')+'<p class="form-error" role="alert"></p><div class="actions"><button type="button" class="quiet" data-pm="cancel">취소</button><button type="submit" class="primary">'+(epic?'에픽 저장':'에픽 추가')+'</button></div></form>';

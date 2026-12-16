@@ -195,27 +195,27 @@ def _decision(item):
 def _load(db, board_id):
     """Tasks of one board with their stored plan and the derived state and ordering."""
     from .workspace_overview import _enriched
-    active = [item for item in _enriched(db, False) if item['board_id'] == board_id]
-    plans = {item['id']: _plan(db, item['id']) for item in active}
-    known = {item['id']: item for item in active}
-    missing = {other for plan in plans.values() for other in plan['depends_on']} - set(known)
-    archived = {item['id']: item for item in _enriched(db, True) if item['id'] in missing} if missing else {}
+    active, archived = _enriched(db, False, board_id), _enriched(db, True, board_id)
+    # Putting finished work away does not undo it. Work archived unfinished was given up and is not counted.
+    members = active + [item for item in archived if item['phase'] == 'done']
+    plans = {item['id']: _plan(db, item['id']) for item in members}
+    known = {item['id']: item for item in active + archived}
     dependents = {}
-    for identifier, plan in plans.items():
-        for other in plan['depends_on']:
-            dependents.setdefault(other, []).append(identifier)
-    tasks = []
     for item in active:
+        for other in plans[item['id']]['depends_on']:
+            dependents.setdefault(other, []).append(item['id'])
+    tasks = []
+    for item in members:
         plan = plans[item['id']]
         prerequisites = []
         for other in plan['depends_on']:
-            source = known.get(other) or archived.get(other)
+            source = known.get(other)
             if source:
                 prerequisites.append(dict(id=other, title=source['title'], phase=source['phase'], archived=source['archived']))
         blocked_by = [p['id'] for p in prerequisites if p['phase'] != 'done']
         phase = item['phase']
         tasks.append(dict(
-            id=item['id'], title=item['title'], summary=item['summary'], phase=phase,
+            id=item['id'], title=item['title'], summary=item['summary'], phase=phase, archived=item['archived'],
             state='blocked' if phase == 'ready' and blocked_by else phase,
             flow_status=item.get('flow_status'), flow_stage=item.get('flow_stage'), run_status=item.get('run_status'),
             graph_status=item.get('graph_status'), created_at=item['created_at'], updated_at=item['updated_at'],

@@ -128,8 +128,15 @@ def detail(store, task_id):
     return item
 
 
+def changed_since(db, task_id, since):
+    """Whether a direct run that may edit started after `since`: its result is not in the original yet."""
+    return db.execute("SELECT 1 FROM workspace_runs WHERE task_id=? AND flow_id IS NULL AND mode='worktree' AND write_allowed=1 AND created_at>? LIMIT 1",
+                      (task_id, since or '')).fetchone() is not None
+
+
 def attach_status(db, item):
-    """Latest run and flow state of one task; a finished flow yields to a newer direct run."""
+    """Latest run and flow state of one task. A finished flow yields to a newer direct run, except that an
+    applied change stays applied when the user only asked a question about it afterwards."""
     run=db.execute('SELECT status,flow_id FROM workspace_runs WHERE task_id=? ORDER BY created_at DESC LIMIT 1',(item['id'],)).fetchone()
     item['run_status']=run['status'] if run else None
     flow=db.execute('SELECT id,status,updated_at,document FROM workspace_flows WHERE task_id=? ORDER BY updated_at DESC LIMIT 1',(item['id'],)).fetchone()
@@ -138,6 +145,9 @@ def attach_status(db, item):
     item['flow_status']=current['status'] if remote else flow['status'] if flow else None
     item['flow_stage']=current.get('stage') if current else None
     if current and item['flow_status'] in ('applied','cancelled','failed') and run and run['flow_id']!=current['id']:
+        if item['flow_status']=='applied' and run['status'] not in ('preparing','running','stopping'):
+            last=db.execute('SELECT MAX(created_at) FROM workspace_runs WHERE task_id=? AND flow_id=?',(item['id'],current['id'])).fetchone()[0]
+            if not changed_since(db,item['id'],last):return item
         item['flow_status']=item['flow_stage']=None
     return item
 

@@ -103,6 +103,42 @@ class PhaseAndFilterTests(Base):
         item = w.tasks(self.store)['tasks'][0]
         self.assertEqual((item['phase'], item['flow_status'], item['flow_stage']), ('running', None, None))
 
+    def direct(self, task, status, edits, created=None):
+        run = self.run_row(task, status, created=created)
+        with self.store.connect() as db:
+            db.execute('UPDATE workspace_runs SET mode=? WHERE id=?', ('worktree' if edits else 'read-only', run))
+
+    def test_a_question_after_applying_keeps_the_task_applied(self):
+        task = self.task()
+        self.run_row(task, 'succeeded', self.flow_row(task, 'applied'), created='2020-01-01T00:00:00+00:00')
+        state = lambda: (lambda item: (item['phase'], item['flow_status']))(w.tasks(self.store)['tasks'][0])
+        for status in ('succeeded', 'failed', 'stopped', 'interrupted'):
+            self.direct(task, status, edits=False)
+            self.assertEqual(state(), ('done', 'applied'), status)
+        self.direct(task, 'succeeded', edits=True)
+        self.assertEqual(state(), ('ready', None))
+        self.direct(task, 'succeeded', edits=False)   # the edit is still not in the original
+        self.assertEqual(state(), ('ready', None))
+
+    def test_an_edit_before_the_flow_does_not_count_as_newer(self):
+        task = self.task()
+        self.direct(task, 'succeeded', edits=True, created='2019-01-01T00:00:00+00:00')
+        self.run_row(task, 'succeeded', self.flow_row(task, 'applied'), created='2020-01-01T00:00:00+00:00')
+        self.direct(task, 'succeeded', edits=False)
+        self.assertEqual(w.tasks(self.store)['tasks'][0]['phase'], 'done')
+
+    def test_a_question_after_an_applied_graph_keeps_it_applied(self):
+        task = self.task()
+        with self.store.connect() as db:
+            db.execute('INSERT INTO task_graphs VALUES (?,?,?,?)', ('g', task['id'], json.dumps(dict(id='g', status='applied', nodes=[])), now()))
+        state = lambda: (lambda item: (item['phase'], item['graph_status']))(w.tasks(self.store)['tasks'][0])
+        self.direct(task, 'failed', edits=False)
+        self.assertEqual(state(), ('done', 'applied'))
+        self.direct(task, 'running', edits=False)
+        self.assertEqual(state()[0], 'running')
+        self.direct(task, 'succeeded', edits=True)
+        self.assertEqual(state(), ('ready', None))
+
     def test_counts_cover_the_scope_and_filters_page_within_it(self):
         mine = [self.task('로그인 ' + str(i)) for i in range(3)]
         theirs = self.task('검색', self.other)
