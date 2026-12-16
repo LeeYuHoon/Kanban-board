@@ -391,7 +391,7 @@ cmd_status() {
 cmd_open() {
   cmd_start || exit 1
   require_python
-  "$PY" - "$STATE/execution-access.json" "$PORT" "$URL" <<'PYOPEN'
+  "$PY" - "$(dirname "$KANBAN_DB")/execution-access.json" "$PORT" "$URL" <<'PYOPEN'
 import json, os, stat, subprocess, sys
 from urllib.parse import quote
 url = sys.argv[3]
@@ -655,7 +655,7 @@ cmd_uninstall() {
   rm -rf "${HOME:?}/Library/Caches/com.apple.python${ROOT:?}"
   if [ "$keep_data" = 0 ]; then
     for db in "${UNINSTALL_DBS[@]+"${UNINSTALL_DBS[@]}"}"; do
-      rm -f "$db" "$db-wal" "$db-shm" "$db-journal"
+      rm -f "$db" "$db-wal" "$db-shm" "$db-journal" "$(dirname "$db")/execution-access.json" "$(dirname "$db")/execution-access-session.json"
       case "$db" in "$ROOT"/*) ;; *) rmdir "$(dirname "$db")" 2>/dev/null ;; esac  # Kanban creates a missing DB folder.
     done
   fi

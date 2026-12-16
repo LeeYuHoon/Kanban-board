@@ -519,7 +519,8 @@ def _serve_locked(port, collect):
     gateway=Gateway(store,remote)
     from .task_graph import Engine as GraphEngine
     graphs=GraphEngine(store,runner,flows,gateway)
-    access = Access(ROOT / '.local/execution-access.json', port)
+    # Beside the database: a server on another database must not replace this one's permission.
+    access = Access(store.path.resolve().parent / 'execution-access.json', port)
     from .research import Manager as ResearchManager
     research=ResearchManager(store,models)
     from .notifications import Notifier
