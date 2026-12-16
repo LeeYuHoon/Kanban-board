@@ -1,0 +1,89 @@
+"""Run a user-selected validation command in a macOS filesystem/network sandbox."""
+import codecs
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+ALLOWED={'python3','python','pytest','node','npm','pnpm','yarn','bun','cargo','go','make','swift','xcodebuild','gradle','./gradlew'}
+
+
+def arguments(value):
+    if not isinstance(value,list) or not 1<=len(value)<=40 or any(not isinstance(v,str) or len(v)>1000 or '\x00' in v for v in value):
+        raise ValueError('검증 명령 인수를 확인하세요.')
+    if value[0] not in ALLOWED:raise ValueError('지원 검증 도구: '+', '.join(sorted(ALLOWED)))
+    if value[0] in ('gradle','./gradlew'):
+        if len(value)>38 or '--daemon' in value or '--refresh-dependencies' in value:raise ValueError('Gradle 검증은 오프라인·데몬 없이 실행합니다.')
+        value=[*value,*[flag for flag in ('--offline','--no-daemon') if flag not in value]]
+    return value
+
+
+def profile(workspace,temporary):
+    workspace=str(Path(workspace).resolve());temporary=str(Path(temporary).resolve())
+    expression='(version 1) (allow default) (deny network*) '
+    expression+='(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders")) '
+    expression+='(allow file-read-data (subpath '+json.dumps(workspace)+') (subpath '+json.dumps(temporary)+')) '
+    expression+='(deny file-write*) (allow file-write* (subpath '+json.dumps(workspace)+') (subpath '+json.dumps(temporary)+')) '
+    expression+='(allow file-write* (literal "/dev/null")) '
+    expression+='(deny file-write* (literal '+json.dumps(str(Path(workspace)/'.git'))+'))'
+    return expression
+
+
+
+def emit(value):print(json.dumps(value,ensure_ascii=False),flush=True)
+
+
+def main(argv):
+    args=arguments(json.loads(argv))
+    if args[0]=='./gradlew':
+        wrapper=Path.cwd()/'gradlew'
+        if wrapper.is_symlink() or not wrapper.is_file() or wrapper.resolve().parent!=Path.cwd().resolve():raise ValueError('프로젝트 루트의 실제 gradlew 파일을 사용하세요.')
+    container=None
+    if args[0] in ('gradle','./gradlew'):
+        if __package__:from . import gradle_runtime
+        else:import gradle_runtime
+        invocation,container=gradle_runtime.command(args,Path.cwd().resolve())
+        def stop(signum,frame):
+            gradle_runtime.cleanup(container)
+            raise SystemExit(128+signum)
+        signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
+    executable=shutil.which(args[0]);sandbox=shutil.which('sandbox-exec')
+    if executable=='/usr/bin/python3':executable=sys.executable
+    if not container and (not executable or not sandbox):raise ValueError('검증 도구 또는 macOS sandbox-exec를 찾지 못했습니다.')
+    with tempfile.TemporaryDirectory(prefix='kanban-check-') as temporary:
+        env=dict(os.environ,TMPDIR=temporary,PYTHONDONTWRITEBYTECODE='1',npm_config_cache=temporary,npm_config_userconfig='/dev/null',GRADLE_USER_HOME=str(Path(temporary)/'gradle'))
+        env.pop('PYTHONPATH',None)
+        invocation=invocation if container else [sandbox,'-p',profile(Path.cwd(),temporary),executable,*args[1:]]
+        process=subprocess.Popen(invocation,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+        tail=bytearray();count=0;decoder=codecs.getincrementaldecoder("utf-8")("replace")
+        while True:
+            chunk=process.stdout.read1(16384)
+            if not chunk:break
+            count+=len(chunk);tail.extend(chunk);tail[:]=tail[-200000:]
+            # Preserve all received validation output in the ordinary run event journal.
+            emit({'type':'item.completed','item':{'type':'command_output','text':decoder.decode(chunk)}})
+            if count>8*1024*1024:
+                process.terminate()
+                if container:gradle_runtime.cleanup(container)
+                raise ValueError('검증 출력이 8MB를 넘었습니다.')
+        last=decoder.decode(b'',final=True)
+        if last:emit({'type':'item.completed','item':{'type':'command_output','text':last}})
+        code=process.wait()
+        if container:gradle_runtime.cleanup(container)
+        emit({'type':'item.completed','item':{'type':'command_execution','command':' '.join(args),'exit_code':code,'aggregated_output':tail.decode('utf-8','replace')}})
+        error={'message':'검증 명령 종료 코드 '+str(code)}
+        output=tail.decode('utf-8','replace')
+        if args[0] in ('gradle','./gradlew') and 'FileLockContentionHandler' in output and 'Operation not permitted' in output:
+            error=dict(code='validation_environment',message='Gradle 내부 잠금 소켓이 현재 네트워크 차단 정책과 충돌합니다. 코드 수정으로 해결할 수 없습니다. 별도 격리 실행 환경을 준비하세요.')
+        emit({'type':'turn.completed'} if code==0 else {'type':'turn.failed','error':error})
+        return code
+
+
+if __name__=='__main__':
+    try:sys.exit(main(sys.argv[1]))
+    except Exception as exc:
+        emit({'type':'turn.failed','error':{'code':'validation_environment','message':str(exc)[:500]}});sys.exit(1)

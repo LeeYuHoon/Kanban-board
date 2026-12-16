@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI 개발 작업실 · AI 협업</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1310;--paper:#131c17;--ink:#eef3ea;--muted:#aab8ad;--line:#2c3a32;--green:#d8f27e;--lime:#d8f27e;--soft:#233029;--orange:#f4c95d;--radius:18px;--tx:#eef3ea;--tx2:#aab8ad;--tx3:#8d9c91;--bd:#2c3a32;--p1:#131c17;--p2:#1b2620;--p3:#233029;--c-me:#d8f27e;--c-plan:#f29a76;--c-code:#6fc8ff;--c-test:#f4c95d;--c-review:#bda6ff;--c-fail:#ff8a7a;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif}button,input,select,textarea{font:inherit}button,a,input,select,textarea{-webkit-tap-highlight-color:transparent}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #72964a;outline-offset:3px}a{color:inherit}button{border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:10px;padding:9px 15px;font-weight:600}button:hover:not(:disabled){background:var(--soft)}h1,h2,h3,p{margin:0}h1{font-size:38px;line-height:1.28;letter-spacing:-1.6px}h2{font-size:23px;letter-spacing:-.6px}h3{font-size:17px}small{font-size:12px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}.app{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh}.sidebar{background:#202c25;color:#dfe5df;padding:30px 18px;position:sticky;top:0;height:100vh;display:flex;flex-direction:column}.brand{display:flex;align-items:center;gap:11px;font-size:23px;font-weight:750;letter-spacing:-1px;padding:0 12px}.mark{background:var(--lime);color:#20352a;width:32px;height:32px;border-radius:9px;display:grid;place-items:center}.nav-label{font-size:10px;color:#a3b0a5;letter-spacing:2px;margin:35px 14px 12px}.nav{display:grid;gap:5px}.nav a{display:flex;gap:12px;align-items:center;text-decoration:none;border-radius:10px;padding:12px 14px;font-size:14px;color:#c1cec3}.nav a.active{background:var(--lime);color:#20352a;font-weight:700}.nav a:hover:not(.active){background:#304035}.nav .num{margin-left:auto;font-size:11px;opacity:.65}.side-bottom{margin-top:auto;padding:20px 13px 0;border-top:1px solid #405045;color:#b4c1b5;font-size:12px}.side-bottom strong{display:block;color:#e0e8df;margin-bottom:4px}.topbar{height:76px;border-bottom:1px solid var(--line);padding:0 36px;display:flex;align-items:center;justify-content:space-between;gap:15px;background:#fafbf8}.breadcrumb{font-size:13px;color:var(--muted)}.breadcrumb b{color:var(--ink);font-weight:500}.badge,.tag{display:inline-flex;align-items:center;gap:6px;border-radius:7px;padding:4px 9px;background:var(--soft);color:var(--green);font-size:11px;font-weight:700;white-space:nowrap}.badge{border:1px solid #d6e2ce;background:#f4f8ec}.dot{width:6px;height:6px;background:#668648;border-radius:100%}.tag.gray{background:#f0f2ef;color:#657066}.tag.amber{background:#fcf1dd;color:#8b5e25}.tag.purple{background:#f0edfa;color:#72569b}.content{padding:36px;max-width:1660px;margin:auto}.eyebrow{font-size:11px;letter-spacing:2.4px;color:var(--green);font-weight:700;margin-bottom:10px}.lede{color:var(--muted);margin-top:12px;font-size:15px;max-width:720px}.heading{display:flex;justify-content:space-between;align-items:center;gap:18px;margin-bottom:28px}.primary{background:var(--green);border-color:var(--green);color:white}.primary:hover:not(:disabled){background:#254c37}.lime{background:var(--lime);border-color:var(--lime)}.quiet{border:0;background:transparent;color:var(--muted);padding:5px 0}.danger{color:#9d463b;border-color:#ecd6d1}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.between{justify-content:space-between}.muted{color:var(--muted)}.card{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:23px}.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.intro-card{margin-top:24px;display:flex;gap:12px;align-items:flex-start;font-size:13px;color:#536551;background:#edf2e6;border:1px solid #dfe8d4;border-radius:12px;padding:15px 18px}.intro-card strong{color:#314a34}.section-title{display:flex;justify-content:space-between;align-items:center;margin:32px 0 16px;gap:12px}.feature-name{font-size:18px;margin:12px 0 5px}.menu-card{position:relative;overflow:hidden;text-align:left;width:100%;padding:23px;border-radius:var(--radius);font-weight:400;min-height:155px}.menu-card .arrow{position:absolute;right:22px;top:25px;color:var(--green)}.menu-card p{font-size:13px;color:var(--muted)}.phase-track{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:17px 0 20px}.phase{position:relative;text-align:left;padding:18px 14px;min-height:135px;border-radius:14px;background:#f9faf7;font-weight:400}.phase.active{background:var(--green);color:white;border-color:var(--green)}.phase.active:hover{background:#315e46}.phase .phase-no{display:block;font-size:11px;letter-spacing:2px;opacity:.7;margin-bottom:15px}.phase strong{display:block;font-size:15px}.phase small{display:block;margin-top:5px;opacity:.7;line-height:1.5}.phase-detail{display:grid;grid-template-columns:1.05fr 1fr;gap:28px}.phase-detail h2{margin:9px 0}.phase-detail p{font-size:14px;color:var(--muted)}.checklist{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:11px}.checklist li{display:flex;gap:10px;align-items:flex-start;font-size:14px}.check-icon{color:var(--green);font-weight:700}.criterion{background:#f6f8f3;border-radius:12px;padding:18px;font-size:14px;margin-top:20px}.criterion .label{display:block;color:var(--muted);font-size:11px;font-weight:700;letter-spacing:.6px;margin-bottom:6px}.links{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.links button{font-size:12px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:22px;align-items:start}.explain{position:sticky;top:24px;background:#edf0e9;border:1px solid #dde3d6;border-radius:16px;padding:21px}.explain h3{margin:12px 0 5px}.explain p,.explain li{font-size:13px;color:#596657}.explain ul{padding-left:18px;margin:10px 0 18px;display:grid;gap:8px}.explain .number{font-size:10px;letter-spacing:1.6px;color:var(--green);font-weight:800}.explain .divider{height:1px;background:#d7ddcf;margin:18px 0}.explain button{width:100%;font-size:12px;margin-top:12px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}.stat{border-radius:14px;border:1px solid var(--line);padding:15px 18px;background:white}.stat span{display:block;color:var(--muted);font-size:12px}.stat b{font-size:26px;letter-spacing:-1px}.board{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}.column{padding:13px;background:#ecefe9;border-radius:14px;min-height:290px}.column-head{display:flex;justify-content:space-between;font-size:12px;font-weight:650;padding:0 2px 13px}.sample-card{background:#fff;border:1px solid var(--line);border-radius:11px;padding:15px;margin-bottom:10px}.sample-card h3{font-size:14px;margin:9px 0 12px}.sample-card p{font-size:11px;color:var(--muted)}.sample-card button{padding:4px 0;font-size:12px}.task-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:13px;align-items:center;padding:20px 0;border-bottom:1px solid var(--line)}.task-row:first-child{padding-top:0}.task-row:last-child{border:0;padding-bottom:0}.task-icon{border:1px solid var(--line);border-radius:11px;width:38px;height:38px;display:grid;place-items:center;color:var(--green)}.task-row h3{font-size:15px}.task-row p{font-size:12px;color:var(--muted);margin-top:5px}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px}.tabs{display:flex;gap:5px;padding:4px;border:1px solid var(--line);border-radius:11px;background:#ecefe9;width:max-content;max-width:100%;flex-wrap:wrap}.tabs button{background:transparent;border:0;font-size:12px;padding:7px 13px;color:var(--muted)}.tabs button.active{background:white;box-shadow:0 1px 3px #0000000c;color:var(--ink)}.workspace-top{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}.workspace-title{font-size:22px;letter-spacing:-.6px}.steps{display:flex;gap:7px;margin:19px 0;flex-wrap:wrap}.step{padding:7px 11px;border:1px solid var(--line);background:#fafbf8;border-radius:8px;font-size:11px;color:var(--muted)}.step.current{background:var(--lime);color:#34522b;border-color:#c9e497;font-weight:700}.agents{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:18px}.agent{border:1px solid var(--line);background:white;border-radius:12px;padding:13px;font-size:12px}.agent b{display:block;font-size:14px;margin:5px 0}.avatar{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:#e8e0d8;color:#80533b;font-size:13px;font-weight:700}.avatar.blue{background:#e3eaf0;color:#48667a}.avatar.green{background:#e6eddf;color:#577545}.conversation{min-height:230px;max-height:390px;overflow:auto;padding-right:8px}.message{display:grid;grid-template-columns:29px 1fr;gap:12px;margin:15px 0 22px}.message header{font-size:12px;font-weight:700;margin-bottom:5px}.message p{font-size:13px;color:#536052;background:#f5f7f2;padding:12px 15px;border-radius:0 12px 12px 12px;white-space:pre-wrap}.message.you p{background:#edf4e6}.composer{border-top:1px solid var(--line);padding-top:17px;display:flex;gap:10px;align-items:end}.composer textarea{min-height:64px;resize:vertical;flex:1;min-width:0;border:1px solid var(--line);border-radius:11px;padding:12px;background:#fafbf8;font-size:13px}.approval{border:1px solid #e4cea1;background:#fff8e9;padding:17px;border-radius:12px;margin:16px 0}.approval p{font-size:13px;margin:5px 0 12px;color:#7d633d}.terminal{background:#202a24;color:#c7dfb8;border-radius:12px;padding:18px;margin-top:14px;font:12px/1.8 ui-monospace,monospace;white-space:pre-wrap}.terminal details summary{cursor:pointer}.diff{background:#fafbf8;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:16px 0}.diff header{padding:11px 15px;border-bottom:1px solid var(--line);font:12px ui-monospace,monospace}.diff pre{margin:0;padding:15px;font:12px/1.9 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere}.add{color:#346e42;background:#e9f4e4;display:block}.remove{color:#9a6153;background:#faeee8;display:block}.test-line{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);font-size:13px}.test-line:last-child{border:0}.settings-item{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 0;border-bottom:1px solid var(--line)}.settings-item:last-child{border:0}.settings-item h3{font-size:14px}.settings-item p{font-size:12px;color:var(--muted);margin-top:4px}.switch{width:42px;height:24px;border-radius:30px;padding:2px;background:#d6dcd2;border:0;display:flex;align-items:center}.switch::before{content:"";width:20px;height:20px;background:#fff;border-radius:50%;box-shadow:0 1px 4px #0002}.switch[aria-checked=true]{background:var(--green);justify-content:flex-end}.switch:hover:not(:disabled){background:#56765a}.empty{border:1px dashed #ced8c7;border-radius:12px;text-align:center;padding:28px;color:var(--muted);font-size:13px}.footnote{font-size:11px;color:var(--muted);margin:22px 0 0}.flow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:19px}.flow span{padding:10px 14px;background:#f5f7f2;border-radius:9px}.flow i{font-style:normal;color:#9aa592}dialog{border:1px solid var(--line);border-radius:22px;padding:28px;width:min(560px,calc(100vw - 32px));max-height:90vh;box-shadow:0 30px 100px #12241833;color:var(--ink)}dialog::backdrop{background:#13231d77;backdrop-filter:blur(3px)}dialog h2{margin-bottom:6px}dialog p{font-size:13px;color:var(--muted)}.form-grid{display:grid;gap:16px;margin:22px 0}.form-grid label{display:grid;gap:6px;font-size:12px;font-weight:650}.form-grid input,.form-grid select,.form-grid textarea{border:1px solid #d8dfd2;border-radius:9px;padding:10px 12px;min-width:0;width:100%;font-size:14px;background:#fafbf8;color:var(--ink)}.form-grid textarea{min-height:90px}.form-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}.notice{font-size:12px;color:#725e39;background:#faf3e4;border-radius:9px;padding:11px 14px}.toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);background:#24382c;color:white;border-radius:12px;padding:12px 22px;max-width:calc(100vw - 32px);z-index:100;box-shadow:0 8px 35px #0002;font-size:13px}.toast[hidden]{display:none}details.info{border-top:1px solid var(--line);padding-top:14px;margin-top:15px;font-size:13px;color:var(--muted)}details.info summary{cursor:pointer;color:var(--ink);font-weight:600}.page-map{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.map-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;text-align:left;font-weight:400}.map-card b{font-size:16px;display:block;margin:12px 0 7px}.map-card p{font-size:12px;color:var(--muted)}.phase-note{color:#63765b;font-size:12px;margin-top:14px}.subtle-link{font-size:12px;color:var(--green);text-underline-offset:3px}.screen-label{font-size:11px;color:var(--muted);padding:8px 12px;margin-bottom:18px;border:1px dashed #d4ddcd;border-radius:8px}.print-only{display:none}
+@media(min-width:1500px){.content{padding:42px 50px}.topbar{padding:0 50px}}
+@media(max-width:1150px){.app{grid-template-columns:190px minmax(0,1fr)}.content{padding:26px}.topbar{padding:0 26px}.layout{grid-template-columns:1fr}.explain{position:static}.explain ul{display:grid;grid-template-columns:1fr 1fr;gap:8px 24px}.phase strong{font-size:13px}.phase{padding:15px 11px}h1{font-size:32px}}
+@media(max-width:760px){.app{display:block}.sidebar{position:static;height:auto;padding:15px}.brand{font-size:20px;padding:0 5px}.nav-label,.side-bottom{display:none}.nav{display:flex;overflow-x:auto;margin-top:14px;gap:5px}.nav a{padding:9px 11px;white-space:nowrap;font-size:12px}.nav svg,.nav .num{display:none}.topbar{height:auto;min-height:58px;padding:12px 20px}.topbar .badge{font-size:10px}.content{padding:24px 18px}.heading{align-items:flex-start;flex-direction:column;gap:16px}h1{font-size:30px}.lede{font-size:13px}.grid3,.page-map{grid-template-columns:1fr}.menu-card{min-height:125px}.phase-track{grid-template-columns:repeat(2,minmax(0,1fr))}.phase:last-child{grid-column:span 2;min-height:95px}.phase{min-height:113px}.phase-detail{grid-template-columns:1fr;gap:10px}.board{grid-template-columns:1fr}.column{min-height:140px}.card{padding:18px}.stats{gap:8px}.stat{padding:12px}.stat b{font-size:23px}.task-row{grid-template-columns:32px minmax(0,1fr)}.task-row>button{grid-column:2;justify-self:start}.workspace-top{align-items:flex-start;flex-direction:column}.agents{grid-template-columns:1fr}.agent{display:flex;gap:12px;align-items:center}.agent b{margin:0}.composer{flex-wrap:wrap}.composer textarea{flex-basis:100%}.explain ul{grid-template-columns:1fr}.settings-item{gap:10px}.settings-item .tag{white-space:normal}.section-title{align-items:flex-start}.section-title h2{font-size:21px}}
+@media print{.sidebar,.topbar,.explain,button,.toast,dialog{display:none!important}.app{display:block}.content{padding:0;max-width:none}.card,.map-card,.phase{break-inside:avoid}.phase-track{grid-template-columns:repeat(5,1fr)}.phase.active{color:black;background:#edf4e6}.layout{display:block}.print-only{display:block}.heading{margin-top:20px}body{background:white;font-size:12px}.print-only article{break-inside:avoid;margin:20px 0;border-top:1px solid #ddd;padding-top:15px}}
+
+.nav .plan-label{margin:24px 14px 8px;padding-top:20px;border-top:1px solid #405045;letter-spacing:1px}.nav a[href="#workspace"],.nav a[href="#review"]{margin-left:16px;padding-top:9px;padding-bottom:9px;font-size:12px}.home-intro{background:#263e30;color:#f6f9f3;border-radius:16px;padding:24px;margin-bottom:20px}.home-intro h2{font-size:23px;line-height:1.4}.home-intro p{font-size:13px;color:#c0d0bc;margin-top:7px}.home-flow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:20px;font-size:12px;color:#dde9d4}.home-flow span{padding:6px 10px;background:#ffffff10;border-radius:7px}.home-flow i{font-style:normal;color:#91ab88}@media(max-width:760px){.nav a[href="#workspace"],.nav a[href="#review"]{margin-left:0;padding:9px 11px}.home-intro{padding:20px}.home-intro h2{font-size:21px}}
+
+/* ===== AI 협업 홈: 릴레이 스테이지 ===== */
+.main-col{background:#0c1310}
+.sidebar{background:#101a15;box-shadow:inset -1px 0 0 #26332b}
+.topbar{background:#0c1310;border-color:#26332b;height:60px}
+.breadcrumb{color:#94a497}.breadcrumb b{color:#eef3ea}
+.topbar .badge{background:#17221c;border-color:#2c3a32;color:#d8f27e}.topbar .dot{background:#d8f27e}
+.home{color:var(--tx)}
+.is-home .content{padding-top:22px;padding-bottom:40px}
+.home :focus-visible{outline:3px solid var(--c-me);outline-offset:3px}
+.home button{background:transparent;color:var(--tx);border-color:var(--bd)}
+.home button:hover:not(:disabled){background:var(--p3)}
+.home h1{font-size:30px;line-height:1.2;letter-spacing:-1px}
+
+/* 머리 영역 */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px 24px;align-items:end;margin-bottom:14px}
+.hero .eyebrow{color:var(--c-me);margin-bottom:6px;font-family:var(--mono);font-size:10px;letter-spacing:2px}
+.hero-sub{display:flex;gap:7px;flex-wrap:wrap;margin-top:9px;font-size:11px;color:var(--tx2)}
+.hero-sub span{padding:2px 8px;border:1px solid var(--bd);border-radius:6px}
+.hero-sub b{color:var(--tx);font-weight:650}
+.quick{display:flex;gap:9px;min-width:0}
+.home .q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;align-items:center;text-align:left;width:220px;min-height:58px;padding:9px 14px;border-radius:13px;background:var(--p1);font-weight:400}
+.q small{font-size:11px;color:var(--tx2);grid-column:1}.q b{font-size:14px;grid-column:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.q .arr{grid-column:2;grid-row:1/3;color:var(--tx2)}
+.home .q-review{border-color:#7a6426;background:#231e0e}.q-review small{color:var(--c-test);font-weight:700}.home .q-review:hover:not(:disabled){background:#30290f}
+.q-review small::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--c-test);margin-right:6px;vertical-align:1px}
+.prompt{display:flex;align-items:center;gap:10px;background:var(--p1);border:1px solid var(--bd);border-radius:15px;padding:7px 7px 7px 17px;margin-bottom:14px;transition:border-color .2s}
+.prompt:focus-within{border-color:var(--c-me)}
+.prompt-sign{font:700 17px var(--mono);color:var(--c-me)}
+.prompt textarea{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--tx);font-size:16px;font-weight:550;padding:7px 0}
+.prompt textarea::placeholder{color:var(--tx3);font-weight:450}
+.chips{display:flex;gap:5px}.home .chip{padding:5px 10px;font-size:11px;font-weight:500;color:var(--tx2);border-radius:8px;white-space:nowrap}
+.home .cta{background:var(--c-me);border-color:var(--c-me);color:#14200f;font-weight:800;border-radius:10px;padding:11px 18px;white-space:nowrap;font-size:15px}
+.home .cta:hover:not(:disabled){background:#e6fb97}
+
+/* 스테이지와 작업 목록 */
+.deck{display:grid;grid-template-columns:minmax(0,1fr) 322px;gap:14px;align-items:stretch}
+.stage-panel{background:var(--p1);border:1px solid var(--bd);border-radius:20px;overflow:hidden;min-width:0}
+.stage{position:relative;height:clamp(430px,calc(100vh - 424px),620px);overflow:hidden;background-image:radial-gradient(#2a372f 1px,transparent 1.4px);background-size:22px 22px}
+.stage.narrow{height:540px}
+.aura{position:absolute;left:0;top:0;width:440px;height:440px;margin:-220px 0 0 -220px;border-radius:50%;background:radial-gradient(closest-side,var(--ac,#d8f27e),transparent);opacity:.2;pointer-events:none;transition:transform .9s cubic-bezier(.3,.7,.2,1),background .6s}
+.stage svg.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.zone{fill:#0c131099;stroke:#4a5c50;stroke-width:1.2;stroke-dasharray:5 6}
+.ring{fill:none;stroke:#3a4a40;stroke-width:2;stroke-dasharray:2 9;stroke-linecap:round}
+.edge{fill:none;stroke-width:3;stroke-linecap:round;opacity:0}.edge.lit{opacity:.85}
+.edge.back{stroke-width:2.2}.edge.back.lit{opacity:.55}
+.beam{fill:none;stroke:var(--ac,#d8f27e);stroke-width:2;stroke-dasharray:3 8;stroke-linecap:round;opacity:.75}
+.baton{opacity:0;transition:opacity .15s}.baton.show{opacity:1}
+.baton rect.b-bg{stroke:#0c1310;stroke-width:2}.baton text{font-size:12px;font-weight:800;fill:#0c1310;text-anchor:middle;dominant-baseline:central}
+.baton circle{opacity:.28}
+
+.hud{position:absolute;left:12px;right:12px;top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:6}
+.sim-pill{display:inline-flex;align-items:center;gap:7px;padding:4px 10px;border-radius:7px;background:#0c1310;border:1px solid var(--bd);font-size:11px;font-weight:650;color:var(--tx);min-width:0}
+.sim-pill i{width:7px;height:7px;border-radius:50%;background:var(--c-me);flex-shrink:0}
+.hud-btns{display:flex;gap:5px;flex-shrink:0}
+.home .hud-btns button{background:#0c1310;font-size:11px;font-weight:600;padding:4px 10px;border-radius:7px;min-height:28px;white-space:nowrap}
+.home .hud-btns button:hover:not(:disabled){background:var(--p3)}
+.zone-label{position:absolute;font-size:11px;line-height:1.35;color:var(--tx2);max-width:172px;overflow-wrap:anywhere;z-index:1}
+.zone-label b{color:var(--tx);font-weight:700;display:block}
+.origin-note{position:absolute;font-size:11px;line-height:1.35;color:var(--tx2);max-width:190px;z-index:1}
+.narrow .zone-label,.narrow .origin-note{font-size:10px}.narrow .zone-label{max-width:116px}.narrow .origin-note{max-width:112px}
+
+/* 캐릭터 */
+.home .station{position:absolute;display:grid;justify-items:center;gap:1px;width:var(--n,84px);padding:0 0 8px;border:0;border-radius:14px;background:transparent;z-index:4;transition:opacity .3s,filter .3s;font-weight:400}
+.home .station:hover:not(:disabled){background:transparent}
+.station[data-role=me]{--ac:var(--c-me)}.station[data-role=plan]{--ac:var(--c-plan)}.station[data-role=code]{--ac:var(--c-code)}.station[data-role=test]{--ac:var(--c-test)}.station[data-role=review]{--ac:var(--c-review)}
+.bot-wrap{position:relative;display:block;width:var(--n,84px);height:var(--n,84px);transition:transform .35s cubic-bezier(.3,1.5,.5,1)}
+.bot{width:100%;height:100%;overflow:visible;stroke-width:2}
+.bot .shell{fill:var(--ac);stroke:none;transition:fill .3s}
+.bot .halo{fill:none;stroke:var(--ac);stroke-width:2.2;stroke-dasharray:7 7;opacity:0;transition:opacity .3s;transform-box:fill-box;transform-origin:center}
+.bot .eye{fill:#101813;stroke:none;transform-box:fill-box;transform-origin:center}
+.bot .eyes{transform:translate(var(--lx,0),var(--ly,0));transition:transform .4s}
+.bot .mouth{fill:none;stroke:#101813;stroke-width:2.6;stroke-linecap:round;display:none}
+.bot .fx{fill:none;stroke:var(--ac);stroke-width:2.2;opacity:0;transition:opacity .25s;transform-box:view-box;transform-origin:40px 40px}
+.bot .fx .solid{fill:var(--ac);stroke:none}
+.station .m-idle{display:block}
+.station[data-state=idle] .shell{fill:#55675b}.station[data-state=idle] .st-name b{color:var(--tx2)}
+.station[data-state=done] .shell{fill:var(--ac);opacity:.72}
+.station[data-state=done] .m-idle,.station[data-state=fail] .m-idle{display:none}
+.station[data-state=done] .m-happy{display:block}.station[data-state=fail] .m-sad{display:block}
+.station[data-state=working] .bot-wrap{transform:scale(1.13)}
+.station[data-state=working] .halo,.station[data-state=fail] .halo{opacity:.95}
+.station[data-state=working] .fx{opacity:1}
+.station[data-state=fail] .shell{fill:var(--c-fail)}.station[data-state=fail] .halo{stroke:var(--c-fail)}
+.station[data-state=working] .m-idle{display:none}.station[data-state=working] .m-work{display:block}
+.st-badge{position:absolute;right:1px;top:1px;width:20px;height:20px;border-radius:50%;display:none;place-items:center;font-size:11px;font-weight:900;background:#0c1310;border:1.5px solid var(--ac);color:var(--ac)}
+.station[data-state=done] .st-badge,.station[data-state=fail] .st-badge{display:grid}
+.station[data-state=fail] .st-badge{border-color:var(--c-fail);color:var(--c-fail)}
+.station[data-state=working] .st-name,.station[data-state=fail] .st-name,.station.focused .st-name{transform:translateY(7px)}
+.st-name{position:relative;z-index:1;transition:transform .3s;display:block;text-align:center;line-height:1.2;white-space:nowrap;padding:1px 6px;background:#0c1310cc;border-radius:6px}
+.st-name b{display:block;font-size:13px;color:var(--tx)}.st-name small{font-size:11px;color:var(--ac);font-weight:700}
+.narrow .st-name b{font-size:11px}.narrow .st-name small{font-size:10px}
+.bubble{position:absolute;display:none;width:max-content;max-width:150px;padding:6px 10px;font-size:12px;font-weight:650;line-height:1.35;color:#0e1512;background:var(--ac);border-radius:10px;text-align:left;z-index:5}
+.station[data-state=working] .bubble,.station[data-state=fail] .bubble{display:block}
+.station[data-state=fail] .bubble{background:var(--c-fail)}
+.narrow .bubble{display:none!important}
+.station[data-role=plan] .bubble{left:-4px;bottom:calc(100% + 8px)}
+.station[data-role=review] .bubble{right:-4px;bottom:calc(100% + 8px)}
+.station[data-role=code] .bubble{right:calc(100% + 8px);top:14px}
+.station[data-role=test] .bubble{left:calc(100% + 8px);top:14px}
+.station[data-role=me] .bubble{right:calc(100% + 10px);top:24px}
+.stage[data-focus] .station:not(.focused),.stage:has(.station:hover) .station:not(:hover):not(.focused){opacity:.42}
+.station.focused .bot-wrap{transform:scale(1.13)}
+.station.focused .halo{opacity:1;stroke-dasharray:none}
+
+/* 공유 작업본 */
+.art{position:absolute;display:flex;flex-direction:column;background:#f5f7f0;color:#1e2723;border-radius:13px;overflow:hidden;box-shadow:0 0 0 1.5px var(--ac,#4a5c50),0 18px 44px #0009;z-index:3;transition:box-shadow .5s;font-size:10px}
+.art-bar{display:flex;align-items:center;gap:4px;padding:6px 9px;background:#e3e8dc;flex-shrink:0;min-width:0}
+.art-bar i{width:6px;height:6px;border-radius:50%;background:#b1bcab;flex-shrink:0}
+.art-bar b{margin-left:5px;font-size:10px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.art-view{position:relative;flex:1;display:flex;flex-direction:column;justify-content:center;gap:6px;padding:8px 11px;min-height:0;overflow:hidden}
+.art-empty{position:absolute;inset:0;display:grid;place-content:center;gap:2px;text-align:center;font-size:13px;font-weight:750;padding:10px;transition:opacity .3s;background:#f5f7f0;z-index:1}
+.art-empty small{font-size:10px;font-weight:450;color:#5c685f}
+.a-title{height:8px;width:48%;background:#cfd8c9;border-radius:4px;transition:background .3s}
+.a-row{display:grid;grid-template-columns:44px minmax(0,1fr) 15px;align-items:center;gap:4px;min-height:18px;font-size:10px}
+.a-row label{color:#46524a;font-weight:600;white-space:nowrap}
+.a-input{height:17px;border-radius:5px;border:1.2px dashed #9daa97;background:transparent;position:relative;overflow:hidden;transition:border-color .3s}
+.a-input::after{content:"";position:absolute;inset:0;background:#d9ecf9;transform:scaleX(0);transform-origin:left;transition:transform .9s cubic-bezier(.3,.7,.2,1)}
+.a-tick{font-size:11px;font-weight:900;text-align:center}
+.a-btn{height:19px;border-radius:5px;border:1.2px dashed #9daa97;color:#6a7669;display:grid;place-items:center;font-weight:700;transition:background .3s,color .3s,border-color .3s}
+.scan{position:absolute;left:0;right:0;top:0;height:30%;background:linear-gradient(180deg,transparent,#bda6ff66);border-bottom:2px solid #7f60dd;opacity:0;pointer-events:none}
+.art-foot{display:flex;justify-content:space-between;gap:6px;padding:5px 9px;font-weight:700;background:#e9eee3;font-family:var(--mono);font-size:10px;flex-shrink:0;white-space:nowrap;overflow:hidden}
+.art-foot span:last-child{color:#346e42}
+.art[data-art=goal] .art-empty{opacity:1}.art:not([data-art=goal]) .art-empty{opacity:0;pointer-events:none}
+.art:is([data-art=code],[data-art=fail],[data-art=fix],[data-art=pass],[data-art=review],[data-art=ready]) .a-input{border-style:solid;border-color:#7ba2bb}
+.art:is([data-art=code],[data-art=fail],[data-art=fix],[data-art=pass],[data-art=review],[data-art=ready]) .a-input::after{transform:scaleX(1)}
+.art:is([data-art=code],[data-art=fail],[data-art=fix],[data-art=pass],[data-art=review],[data-art=ready]) .a-btn{background:#315e46;color:#fff;border:0}
+.art:is([data-art=code],[data-art=fail],[data-art=fix],[data-art=pass],[data-art=review],[data-art=ready]) .a-title{background:#315e46}
+.art[data-art=fail] .a-tick::after{content:"✓";color:#2e7c43}
+.art[data-art=fail] .a-row.k3 .a-tick::after{content:"✕";color:#c23a2c}
+.art[data-art=fail] .a-row.k3 .a-input{border-color:#c23a2c}.art[data-art=fail] .a-row.k3 .a-input::after{background:#fbdcd6}
+.art:is([data-art=pass],[data-art=review],[data-art=ready]) .a-tick::after{content:"✓";color:#2e7c43}
+.art[data-art=ready]{box-shadow:0 0 0 2.5px var(--c-me),0 0 44px #d8f27e55,0 18px 44px #0009}
+.art[data-art=fail]{box-shadow:0 0 0 2.5px var(--c-fail),0 18px 44px #0009}
+.art[data-art=review] .scan{opacity:1}
+
+/* 재생 설명과 단계 */
+.cap{display:flex;align-items:center;gap:12px;min-height:60px;padding:9px 15px;border-top:1px solid var(--bd);background:var(--p2)}
+.cap-who{flex-shrink:0;font-size:11px;font-weight:800;padding:3px 9px;border-radius:7px;color:#0e1512;background:var(--ac,var(--c-me))}
+.cap-line{flex:1;min-width:0;font-size:14px;font-weight:550;line-height:1.4}
+.home .cap-cta{flex-shrink:0;font-size:12px;padding:7px 12px;border-radius:9px;white-space:nowrap;background:var(--p1)}
+.cap.turn .cap-cta{background:var(--c-me);border-color:var(--c-me);color:#14200f;font-weight:800}
+.home .cap.turn .cap-cta:hover:not(:disabled){background:#e6fb97}
+.inspect{padding:13px 16px;border-top:1px solid var(--bd);background:var(--p2);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:start}
+.inspect[hidden]{display:none}
+.inspect h3{font-size:15px;color:var(--ac)}.inspect p{font-size:13px;color:var(--tx2);margin-top:3px}
+.io{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;margin-top:8px;color:var(--tx)}
+.io span{padding:2px 8px;border:1px solid var(--bd);border-radius:6px;background:var(--p1)}.io i{font-style:normal;color:var(--tx3)}
+.inspect-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.home .inspect-actions button{font-size:12px;padding:6px 11px;border-radius:9px;white-space:nowrap}
+.relay{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px 4px;padding:9px 12px 12px;border-top:1px solid var(--bd)}
+.relay-group{font-size:10px;color:var(--tx3);text-align:left;border-bottom:1px solid var(--bd);padding:0 2px 3px;min-height:30px;display:flex;align-items:flex-end}
+.home .relay-group.as-link{border-width:0 0 1px;border-radius:0;font-size:11px;font-weight:650;color:var(--tx);padding:0 2px 3px;background:transparent}
+.home .relay-group.as-link:hover:not(:disabled){color:var(--c-me);background:transparent}
+.relay-group.g1{grid-column:1}.relay-group.g2{grid-column:2/6}.relay-group.g3{grid-column:6}
+.home .rstep{display:grid;justify-items:center;gap:2px;padding:4px 1px;min-height:44px;border:0;border-radius:9px;font-size:11px;font-weight:550;color:var(--tx2)}
+.rstep i{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font:800 10px var(--mono);background:var(--p3);color:var(--tx2);transition:background .25s,color .25s,transform .25s}
+.rstep.past i{background:#39503f;color:#d8f27e}
+.home .rstep[aria-current=step]{color:var(--tx);font-weight:800}
+.rstep[aria-current=step] i{background:var(--c-me);color:#14200f;transform:scale(1.15)}
+
+/* 오른쪽 작업 목록 */
+.rail{display:flex;flex-direction:column;gap:10px;min-width:0}
+.rail-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.rail-head h2{font-size:16px;letter-spacing:-.3px}
+.home .tabs{background:var(--p1);border-color:var(--bd);padding:3px;gap:2px}
+.home .tabs button{color:var(--tx2);padding:5px 9px;font-size:11px;min-height:28px;border:0}
+.home .tabs button.active{background:var(--p3);color:var(--tx);box-shadow:none}
+.t-list{display:grid;gap:9px;align-content:start}
+.t-card{background:var(--p1);border:1px solid var(--bd);border-radius:15px;padding:13px 14px;min-width:0}
+.t-card.pending{border-color:#7a6426;background:linear-gradient(160deg,#2a2410,var(--p1) 70%)}
+.t-card.now{border-color:#2f5470}
+.t-card h3{font-size:14px;overflow-wrap:anywhere;margin-top:6px}.t-card p{font-size:11px;color:var(--tx2);margin-top:3px}
+.t-status{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:750;color:var(--tx2)}
+.t-status::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.pending .t-status{color:var(--c-test)}.now .t-status{color:var(--c-code)}.t-card.held .t-status{color:var(--c-fail)}
+.mini{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;margin:10px 0}
+.mini i{height:4px;border-radius:2px;background:var(--p3)}.mini i.on{background:#6f8a58}
+.pending .mini i.now-seg{background:var(--c-test)}.now .mini i.now-seg{background:var(--c-code)}.t-card.done-card .mini i.on{background:#5e7265}
+.home .t-open{width:100%;padding:7px 10px;font-size:12px;border-radius:9px;min-height:36px}
+.home .pending .t-open{background:var(--c-test);border-color:var(--c-test);color:#201904;font-weight:800}
+.home .pending .t-open:hover:not(:disabled){background:#ffdc7e}
+.t-empty{border:1px dashed var(--bd);border-radius:14px;padding:18px;text-align:center;font-size:12px;color:var(--tx2)}
+
+/* 페이지 설명 */
+.home-explain{margin-top:14px;display:grid;grid-template-columns:1.15fr 1fr 1fr;gap:20px;padding:20px 22px;background:var(--p1);border:1px solid var(--bd);border-radius:18px;font-size:13px;color:var(--tx2)}
+.home-explain h3{color:var(--tx);margin:6px 0 4px;font-size:15px}.home-explain .number{font-size:10px;letter-spacing:1.6px;font-weight:800;color:var(--c-me)}
+.home-explain ul{margin:8px 0 0;padding-left:17px;display:grid;gap:4px}.home-explain strong{color:var(--tx);font-size:12px}
+.home-explain .tag{background:var(--p3);color:var(--c-me)}
+.home-explain button{margin-top:10px;font-size:12px;width:100%}
+.home-sample{grid-column:1/-1;border-top:1px dashed var(--bd);padding-top:11px;font-size:11px;color:var(--tx2)}
+
+/* 움직임: data-motion=on일 때만 재생 */
+.home[data-motion=off] .aura{transition:none}
+.home[data-motion=off] *,.home[data-motion=off] *::before,.home[data-motion=off] *::after{transition:none!important}
+.home[data-motion=on] .eye{animation:h-blink 5.2s infinite}
+.home[data-motion=on] .station[data-role=plan] .eye{animation-delay:-1.2s}.home[data-motion=on] .station[data-role=code] .eye{animation-delay:-2.7s}.home[data-motion=on] .station[data-role=test] .eye{animation-delay:-3.6s}.home[data-motion=on] .station[data-role=review] .eye{animation-delay:-.6s}
+.home[data-motion=on] .station[data-state=working] .bot{animation:h-bob 1.1s ease-in-out infinite}
+.home[data-motion=on] .station[data-state=working] .halo{animation:h-spin 5s linear infinite}
+.home[data-motion=on] .station[data-state=fail] .bot{animation:h-shake .5s ease-in-out 2}
+.home[data-motion=on] .station[data-state=working] .fx-orbit{animation:h-spin 3.2s linear infinite}
+.home[data-motion=on] .station[data-state=working] .fx-code{animation:h-pulse .9s ease-in-out infinite}
+.home[data-motion=on] .station[data-state=working] .fx-test path:nth-child(2){animation:h-blinkfx 1.2s .2s infinite}.home[data-motion=on] .station[data-state=working] .fx-test path:nth-child(3){animation:h-blinkfx 1.2s .4s infinite}.home[data-motion=on] .station[data-state=working] .fx-test path:nth-child(1){animation:h-blinkfx 1.2s infinite}
+.home[data-motion=on] .station[data-state=working] .fx-lens{animation:h-lens 1.8s ease-in-out infinite}
+.home[data-motion=on] .station[data-state=working] .fx-me{animation:h-ping 1.6s ease-out infinite}
+.home[data-motion=on] .beam{animation:h-flow .8s linear infinite}
+.home[data-motion=on] .ring{animation:h-flow2 6s linear infinite}
+.home[data-motion=on] .art[data-art=review] .scan{animation:h-scan 1.5s ease-in-out infinite alternate}
+.home[data-motion=on] .sim-pill i,.home[data-motion=on] .q-review small::before,.home[data-motion=on] .pending .t-status::before{animation:h-pulse 1.5s ease-in-out infinite}
+.home[data-motion=on] .now .mini i.now-seg{animation:h-pulse 1.3s ease-in-out infinite}
+.home[data-motion=on] .cap-line{animation:h-in .3s ease-out}
+.home[data-entering] .rise{animation:h-rise .55s cubic-bezier(.2,.8,.2,1) both}
+.home[data-entering] .rise.d1{animation-delay:.07s}.home[data-entering] .rise.d2{animation-delay:.14s}.home[data-entering] .rise.d3{animation-delay:.2s}
+@keyframes h-blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes h-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+@keyframes h-spin{to{transform:rotate(360deg)}}
+@keyframes h-shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+@keyframes h-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes h-blinkfx{0%,100%{opacity:.2}40%{opacity:1}}
+@keyframes h-lens{0%,100%{transform:translate(-14px,-10px)}50%{transform:translate(2px,2px)}}
+@keyframes h-ping{0%{transform:scale(.86);opacity:.9}100%{transform:scale(1.2);opacity:0}}
+@keyframes h-flow{to{stroke-dashoffset:-11}}
+@keyframes h-flow2{to{stroke-dashoffset:-44}}
+@keyframes h-scan{from{transform:translateY(-30%)}to{transform:translateY(240%)}}
+@keyframes h-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes h-rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.home[data-entering] .rise{animation:none}}
+
+@media(max-width:1360px){.deck{grid-template-columns:minmax(0,1fr)}.t-list{grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}.stage{height:clamp(430px,calc(100vh - 380px),560px)}.home .q{width:190px}}
+@media(max-width:980px){.hero{grid-template-columns:minmax(0,1fr)}.quick{width:100%}.home .q{flex:1;width:auto;min-width:0}.chips{display:none}.home-explain{grid-template-columns:1fr 1fr}.home-explain>div:first-child{grid-column:1/-1}}
+@media(max-width:760px){.topbar{height:auto;min-height:46px;padding:8px 16px}.is-home .content{padding:16px 12px 30px}.home h1{font-size:25px}.hero{margin-bottom:11px}.hero .eyebrow{display:none}.hero-sub{margin-top:6px;gap:5px}.hero-sub{font-size:10px}.home .q{padding:8px 11px;min-height:54px}.q b{font-size:13px}
+ .prompt{padding:5px 5px 5px 12px;gap:7px;margin-bottom:11px}.prompt textarea{font-size:16px}.home .cta{padding:10px 12px;font-size:14px}
+ .stage-panel{border-radius:16px}.cap{flex-wrap:wrap;gap:6px 9px;padding:9px 12px}.cap-line{flex-basis:100%;order:3;font-size:13px}.home .cap-cta{margin-left:auto}
+ .relay{padding:8px 6px 10px;gap:4px 1px}.home .rstep{font-size:10px}.relay-group{font-size:10px}.home .relay-group.as-link{font-size:10px;white-space:nowrap;overflow:hidden}
+ .inspect{grid-template-columns:1fr}.inspect-actions{justify-content:flex-start}.t-list{grid-template-columns:1fr}.home-explain{grid-template-columns:1fr;padding:16px}.home .hud-btns .hud-restart{display:none}}
+
+
+/* ===== 전체 페이지 다크 테마 ===== */
+body{background:var(--bg);color:var(--ink)}
+button{background:var(--p1);color:var(--ink);border-color:var(--bd)}button:hover:not(:disabled){background:var(--p3)}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--c-me)}
+.primary{background:var(--c-me);border-color:var(--c-me);color:#14200f;font-weight:800}.primary:hover:not(:disabled){background:#e6fb97}
+.danger{color:var(--c-fail);border-color:#5c3029}.quiet{background:transparent;color:var(--tx2)}.quiet:hover:not(:disabled){background:transparent;color:var(--ink)}
+.tag{background:var(--p3);color:var(--c-me)}.tag.gray{background:#223028;color:var(--tx2)}.tag.amber{background:#3a2f12;color:var(--c-test)}.tag.purple{background:#2a2442;color:var(--c-review)}
+.card{background:var(--p1);border-color:var(--bd)}.eyebrow{color:var(--c-me)}
+.intro-card{background:var(--p2);border-color:var(--bd);color:var(--tx2)}.intro-card strong{color:var(--ink)}
+.phase{background:var(--p1)}.phase.active{background:var(--c-me);color:#14200f;border-color:var(--c-me)}.phase.active:hover:not(:disabled){background:#e6fb97}
+.check-icon{color:var(--c-me)}.criterion{background:var(--p2)}.phase-note{color:var(--tx2)}
+.explain{background:var(--p1);border-color:var(--bd)}.explain p,.explain li{color:var(--tx2)}.explain .divider{background:var(--bd)}.explain .number{color:var(--c-me)}
+.column{background:#101813}.sample-card{background:var(--p2);border-color:var(--bd)}
+.tabs{background:var(--p1);border-color:var(--bd)}.tabs button{background:transparent;color:var(--tx2)}.tabs button.active{background:var(--p3);color:var(--ink);box-shadow:none}
+.step{background:var(--p1);border-color:var(--bd)}.step.current{background:var(--c-me);color:#14200f;border-color:var(--c-me)}.step.blocked{background:#3a2f12;color:var(--c-test);border-color:#7a6426}
+.message p{background:var(--p2);color:#d7e0d3}.message.you p{background:#20301f}.message.sys p{background:transparent;border:1px dashed var(--bd);border-radius:12px;color:var(--tx2)}
+.message header small{font-weight:500;color:var(--tx2);margin-left:6px;overflow-wrap:anywhere}
+.composer textarea{background:var(--p2);color:var(--ink);border-color:var(--bd)}
+.approval{background:#231e0e;border-color:#7a6426}.approval p{color:#e4d4a4}
+.terminal{background:#080d0b;border:1px solid var(--bd);color:#c7dfb8}
+.diff{background:#0f1613;border-color:var(--bd)}.diff header{border-color:var(--bd)}.diff header span{color:var(--c-me)!important}
+.add{color:#a6e3b1;background:#16321f}.remove{color:#ffb4a8;background:#3a1b16}
+.switch{background:#3a4a40}.switch[aria-checked=true]{background:var(--c-me)}.switch[aria-checked=true]::before{background:#14200f}.switch:hover:not(:disabled){background:#4c6053}.switch[aria-checked=true]:hover:not(:disabled){background:#e6fb97}
+.empty{border-color:var(--bd)}.flow span{background:var(--p2)}.flow span.flow-main{background:var(--c-me);color:#14200f;font-weight:700}.flow i{color:var(--tx3)}
+dialog{background:var(--p1);border-color:var(--bd);color:var(--ink);box-shadow:0 30px 100px #000c}dialog::backdrop{background:#050806cc}dialog.wide{width:min(780px,calc(100vw - 32px))}
+.form-grid input,.form-grid select,.form-grid textarea,.role-row select,.role-row input,.limit-demo select{border:1px solid #3a4a40;background:var(--p2);color:var(--ink);border-radius:9px}
+.notice{background:#231e0e;color:#e4d4a4}.toast{background:#233029;border:1px solid #3a4a40;color:var(--ink)}
+.map-card{background:var(--p1);border-color:var(--bd)}.map-card.tint{background:var(--p2)}.screen-label{border-color:var(--bd)}.settings-item,.test-line,.task-row,details.info,.composer{border-color:var(--bd)}
+.menu-card{background:var(--p1)}.menu-card .arrow{color:var(--c-me)}.menu-card:hover:not(:disabled),.map-card:hover:not(:disabled){background:var(--p2)}
+.heading h1{color:var(--ink)}details.info summary{color:var(--ink)}.subtle-link{color:var(--c-me)}
+
+/* ===== AI 심볼과 역할 편집 ===== */
+.sym{width:1em;height:1em;font-size:20px;stroke:none;fill:currentColor;flex-shrink:0}.sym-claude{color:#e8875f}.sym-codex{color:#f2f5f0}.sym-ollama{color:#f2f5f0}
+[hidden]{display:none!important}
+.avatar{background:var(--p3);color:var(--ink)}.avatar.me{background:var(--c-me);color:#14200f}.avatar .sym{font-size:17px}.avatar.sys{background:transparent;border:1px dashed var(--bd);color:var(--tx2)}
+.settings-lede{font-size:13px;color:var(--muted);margin:6px 0 14px}
+.role-ed{display:grid;gap:8px}
+.role-row{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(0,1fr) minmax(0,1fr) 78px;gap:6px 12px;align-items:end;padding:11px 13px;background:#101813;border:1px solid var(--bd);border-left:4px solid var(--ac);border-radius:12px}
+.role-row>label{display:grid;gap:4px;font-size:11px;font-weight:650;color:var(--tx2);min-width:0}
+.role-row select,.role-row input{width:100%;min-width:0;min-height:38px;padding:7px 10px;font-size:13px}
+.role-who{display:flex;gap:10px;align-items:center;min-width:0;align-self:center}.role-who b{display:block;font-size:14px;color:var(--ac)}.role-who small{display:block;font-size:11px;line-height:1.3;color:var(--tx2)}
+.role-tile{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--p3);flex-shrink:0}
+.role-flag{align-self:center;font-size:11px;font-weight:700;color:var(--tx3);text-align:right}.role-flag.over{color:var(--c-test)}
+.role-custom{grid-column:2/4}.role-hint{grid-column:2/-1;font-size:11px;color:var(--tx2);min-height:0}.role-hint:empty{display:none}
+.form-actions-split{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:16px}
+.form-actions-split>div{display:flex;gap:8px;flex-wrap:wrap}
+.sub-h{font-size:14px;margin:18px 0 8px}.sub-row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 8px}.sub-row .sub-h{margin:0}.sub-row small{color:var(--tx2)}
+.form-grid.two{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;margin:16px 0 0;gap:12px}.form-grid.two .span{grid-column:1/-1}.form-grid.two textarea{min-height:62px}.sub-row button{font-size:12px;padding:6px 11px}.sub-row small{font-size:11px}
+#new-task .form-actions{position:sticky;bottom:-28px;background:var(--p1);margin:16px 0 -28px;padding:12px 0 18px;z-index:2}
+.limit-demo{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:9px 12px;border:1px dashed #7a6426;border-radius:12px;font-size:12px;color:var(--tx2)}
+.limit-demo label{display:flex;align-items:center;gap:7px}.limit-demo select{padding:5px 8px;font-size:12px;min-height:32px}.limit-demo button{font-size:12px;padding:6px 11px;margin-left:auto}
+.limit-alert{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:0 0 14px;padding:15px 17px;background:#2a2410;border:1.5px solid var(--c-test);border-radius:14px}
+.limit-alert strong{color:var(--c-test);font-size:15px}.limit-alert p{font-size:13px;color:#e4d4a4;margin-top:3px}
+.agents{grid-template-columns:repeat(4,minmax(0,1fr))}.agent{background:var(--p1);border-color:var(--bd);border-top:3px solid var(--ac);min-width:0;font-size:12px}
+.agent-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:800;font-size:12px;color:var(--ac)}.agent b{overflow-wrap:anywhere}.agent .a-model{display:block;font-size:11px;color:var(--tx2);overflow-wrap:anywhere}.agent .a-state{display:block;margin-top:6px;color:var(--ink)}
+.agent.blocked{border-color:var(--c-test);background:#231e0e}.agent.blocked .a-state{color:var(--c-test);font-weight:750}
+.agent.later{opacity:.72}
+.handoff-log{margin:0 0 14px}.handoff-log h3{font-size:14px;margin-bottom:6px}.handoff-log ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}.handoff-log li{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px;color:var(--tx2);padding:8px 11px;background:var(--p2);border-radius:9px}.handoff-log b{color:var(--ink)}
+.swap{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;margin:16px 0 10px}.swap>i{font-style:normal;color:var(--c-me);font-weight:800}
+.swap-card{padding:10px 13px;border:1px solid var(--bd);border-radius:12px;background:#101813;min-width:0}.swap-card.next{border-color:var(--c-me)}.swap-card>span{display:block;font-size:11px;font-weight:700;color:var(--tx2);margin-bottom:5px}
+.swap-who{display:flex;align-items:center;gap:9px;min-width:0}.swap-who b{display:block;font-size:14px;line-height:1.3}.swap-who small{display:block;color:var(--tx2);overflow-wrap:anywhere}.swap-who>div{min-width:0}.swap-who .sym{font-size:24px}
+.handoff{margin:0;display:grid;gap:1px;background:var(--bd);border:1px solid var(--bd);border-radius:11px;overflow:hidden;font-size:13px}.handoff>div{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;padding:8px 12px;background:#101813}.handoff dt{color:var(--tx2);font-weight:700;font-size:12px}.handoff dd{margin:0;overflow-wrap:anywhere}
+.check-line{display:flex;gap:8px;align-items:center;font-size:13px;margin-top:12px}.form-error{color:var(--c-test);font-size:12px;margin-top:6px}
+#limit-form .notice{margin-top:12px}#limit-form .role-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#limit-form .role-who,#limit-form .role-custom,#limit-form .role-hint{grid-column:1/-1}#limit-form .role-flag{display:none}
+.review-alert{margin-bottom:14px}
+.t-agents{display:flex;gap:5px;flex-wrap:wrap;margin-top:8px}.t-agents span{display:inline-flex;align-items:center;gap:4px;padding:2px 6px 2px 4px;font-size:10px;font-weight:700;border-radius:6px;background:var(--p2);color:var(--ac)}.t-agents .sym{font-size:13px}
+.home .t-card.blocked{border-color:var(--c-test);background:#231e0e}.t-card.blocked .t-status{color:var(--c-test)}.home .blocked .t-open{background:var(--c-test);border-color:var(--c-test);color:#201904;font-weight:800}.home .blocked .t-open:hover:not(:disabled){background:#ffdc7e}.blocked .mini i.now-seg{background:var(--c-test)}
+
+/* 스테이지: 도구 심볼 + 역할 형태 */
+.home .station{grid-template-columns:minmax(0,1fr)}
+#main:focus{outline:none}
+.station:not([data-role=me]) .shell{fill:#101813;stroke:var(--ac);stroke-width:3;transition:stroke .25s,fill .25s}
+.station:not([data-role=me])[data-state=idle] .shell{fill:#121a16;stroke:#55675b}
+.station:not([data-role=me])[data-state=idle] .bot-mark{opacity:.62}
+.station:not([data-role=me])[data-state=done] .shell{fill:#16211b;opacity:1}
+.station:not([data-role=me])[data-state=working] .shell{fill:#1f2c25}
+.station:not([data-role=me])[data-state=fail] .shell{fill:#3a1b16;stroke:var(--c-fail)}
+.station:not([data-role=me])[data-state=blocked] .shell{fill:#2a2410;stroke:var(--c-test);stroke-dasharray:6 5}
+.station[data-state=blocked] .bot-mark{opacity:.8}.station[data-state=blocked] .halo{opacity:0}
+.station[data-state=blocked] .st-badge{display:grid;border-color:var(--c-test);color:var(--c-test)}
+.station[data-state=blocked] .bubble{display:block;background:var(--c-test)}
+.station[data-state=blocked] .st-name{transform:translateY(0)}
+.bot-mark{stroke:none;transition:opacity .25s}.bot-mark.sym-claude{color:#e8875f}
+.home .st-name{max-width:var(--lab,116px);min-width:0}.st-model{display:block;font-size:10px;line-height:1.3;color:var(--tx2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:104px;margin:0 auto}
+.narrow .st-name{padding:1px 3px}.narrow .st-model{max-width:calc(var(--lab,88px) - 6px);font-size:9.5px}
+.home .cap.block-cap .cap-cta{background:var(--c-test);border-color:var(--c-test);color:#201904;font-weight:800}
+.home .cap.block-cap .cap-cta:hover:not(:disabled){background:#ffdc7e}
+.stage{height:clamp(476px,calc(100vh - 424px),640px)}.stage.narrow{height:570px}
+.inspect .model-line{font-size:12px;color:var(--ink);margin-top:2px;overflow-wrap:anywhere}
+
+@media(max-width:1360px){.stage{height:clamp(476px,calc(100vh - 380px),580px)}}
+@media(max-width:1150px){.agents{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:760px){.role-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.role-who{grid-column:1/-1}.role-flag{grid-column:1/-1;text-align:left}.role-flag:empty{display:none}.role-custom,.role-hint{grid-column:1/-1}.form-grid.two{grid-template-columns:minmax(0,1fr)}dialog{padding:20px 16px}#new-task .form-actions{bottom:-20px;margin-bottom:-20px}.swap{grid-template-columns:minmax(0,1fr)}.swap>i{display:none}.limit-demo button{margin-left:0}.form-actions{flex-wrap:wrap}.agents{grid-template-columns:minmax(0,1fr)}.agent{display:block}}
+@media print{:root{color-scheme:light;--bg:#fff;--paper:#fff;--ink:#000;--muted:#333;--line:#ccc;--bd:#ccc;--p1:#fff;--p2:#f4f4f4;--p3:#eee;--soft:#f4f4f4;--tx:#000;--tx2:#333;--tx3:#555;--green:#1d4630;--lime:#e8efd8;--c-me:#1d4630}body{background:#fff;color:#000}.phase.active{background:#eee;color:#000}.tag{background:#eee;color:#000}.criterion,.intro-card{background:#f4f4f4;color:#000}.intro-card strong{color:#000}}
+
+/* 하단 고정 입력창 */
+.is-home .content{padding-bottom:calc(var(--composer-height,160px) + 28px)}
+.prompt-dock{position:fixed;left:224px;right:0;bottom:0;z-index:30;padding:20px 36px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#0c1310 22%)}
+.prompt-dock .prompt{display:block;max-width:1000px;margin:0 auto;padding:14px 16px 10px;box-shadow:0 10px 40px #0005}
+.prompt-dock textarea{display:block;width:100%;height:42px;min-height:42px;max-height:180px;max-height:min(180px,30dvh);line-height:1.6;resize:none;font-weight:400;overflow-y:auto}
+.home .prompt textarea:focus-visible{outline:none}
+.prompt-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px}
+.prompt-actions{display:flex;align-items:center;gap:12px;margin-left:auto}
+.prompt-hint{color:var(--tx3);font-size:11px;white-space:nowrap}
+@media(max-width:1150px){.prompt-dock{left:190px;padding-left:26px;padding-right:26px}}
+@media(max-width:760px){.prompt-dock{left:0;padding:16px 12px max(12px,env(safe-area-inset-bottom))}.prompt-dock .prompt{padding:10px 12px}.prompt-actions{width:100%;justify-content:space-between}.prompt-hint{font-size:10px}}
+@media print{.prompt-dock{display:none}.is-home .content{padding-bottom:0}}
+</style>
+</head>
+<body>
+<!-- 도구 심볼: Simple Icons 13.21.0 (CC0 1.0, https://simpleicons.org) claude·openai·ollama 경로 데이터를 내장. 각 마크의 상표권은 Anthropic·OpenAI·Ollama에 있으며, 이 기획안에서 도구 식별 용도로만 사용한다. 각 사가 이 기획안을 승인하거나 후원하지 않는다. Codex는 OpenAI 마크로 표시한다. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><symbol id="sym-claude" viewBox="0 0 24 24"><path fill="currentColor" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol><symbol id="sym-codex" viewBox="0 0 24 24"><path fill="currentColor" d="M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z"/></symbol><symbol id="sym-ollama" viewBox="0 0 24 24"><path fill="currentColor" d="M16.361 10.26a.894.894 0 0 0-.558.47l-.072.148.001.207c0 .193.004.217.059.353.076.193.152.312.291.448.24.238.51.3.872.205a.86.86 0 0 0 .517-.436.752.752 0 0 0 .08-.498c-.064-.453-.33-.782-.724-.897a1.06 1.06 0 0 0-.466 0zm-9.203.005c-.305.096-.533.32-.65.639a1.187 1.187 0 0 0-.06.52c.057.309.31.59.598.667.362.095.632.033.872-.205.14-.136.215-.255.291-.448.055-.136.059-.16.059-.353l.001-.207-.072-.148a.894.894 0 0 0-.565-.472 1.02 1.02 0 0 0-.474.007Zm4.184 2c-.131.071-.223.25-.195.383.031.143.157.288.353.407.105.063.112.072.117.136.004.038-.01.146-.029.243-.02.094-.036.194-.036.222.002.074.07.195.143.253.064.052.076.054.255.059.164.005.198.001.264-.03.169-.082.212-.234.15-.525-.052-.243-.042-.28.087-.355.137-.08.281-.219.324-.314a.365.365 0 0 0-.175-.48.394.394 0 0 0-.181-.033c-.126 0-.207.03-.355.124l-.085.053-.053-.032c-.219-.13-.259-.145-.391-.143a.396.396 0 0 0-.193.032zm.39-2.195c-.373.036-.475.05-.654.086-.291.06-.68.195-.951.328-.94.46-1.589 1.226-1.787 2.114-.04.176-.045.234-.045.53 0 .294.005.357.043.524.264 1.16 1.332 2.017 2.714 2.173.3.033 1.596.033 1.896 0 1.11-.125 2.064-.727 2.493-1.571.114-.226.169-.372.22-.602.039-.167.044-.23.044-.523 0-.297-.005-.355-.045-.531-.288-1.29-1.539-2.304-3.072-2.497a6.873 6.873 0 0 0-.855-.031zm.645.937a3.283 3.283 0 0 1 1.44.514c.223.148.537.458.671.662.166.251.26.508.303.82.02.143.01.251-.043.482-.08.345-.332.705-.672.957a3.115 3.115 0 0 1-.689.348c-.382.122-.632.144-1.525.138-.582-.006-.686-.01-.853-.042-.57-.107-1.022-.334-1.35-.68-.264-.28-.385-.535-.45-.946-.03-.192.025-.509.137-.776.136-.326.488-.73.836-.963.403-.269.934-.46 1.422-.512.187-.02.586-.02.773-.002zm-5.503-11a1.653 1.653 0 0 0-.683.298C5.617.74 5.173 1.666 4.985 2.819c-.07.436-.119 1.04-.119 1.503 0 .544.064 1.24.155 1.721.02.107.031.202.023.208a8.12 8.12 0 0 1-.187.152 5.324 5.324 0 0 0-.949 1.02 5.49 5.49 0 0 0-.94 2.339 6.625 6.625 0 0 0-.023 1.357c.091.78.325 1.438.727 2.04l.13.195-.037.064c-.269.452-.498 1.105-.605 1.732-.084.496-.095.629-.095 1.294 0 .67.009.803.088 1.266.095.555.288 1.143.503 1.534.071.128.243.393.264.407.007.003-.014.067-.046.141a7.405 7.405 0 0 0-.548 1.873c-.062.417-.071.552-.071.991 0 .56.031.832.148 1.279L3.42 24h1.478l-.05-.091c-.297-.552-.325-1.575-.068-2.597.117-.472.25-.819.498-1.296l.148-.29v-.177c0-.165-.003-.184-.057-.293a.915.915 0 0 0-.194-.25 1.74 1.74 0 0 1-.385-.543c-.424-.92-.506-2.286-.208-3.451.124-.486.329-.918.544-1.154a.787.787 0 0 0 .223-.531c0-.195-.07-.355-.224-.522a3.136 3.136 0 0 1-.817-1.729c-.14-.96.114-2.005.69-2.834.563-.814 1.353-1.336 2.237-1.475.199-.033.57-.028.776.01.226.04.367.028.512-.041.179-.085.268-.19.374-.431.093-.215.165-.333.36-.576.234-.29.46-.489.822-.729.413-.27.884-.467 1.352-.561.17-.035.25-.04.569-.04.319 0 .398.005.569.04a4.07 4.07 0 0 1 1.914.997c.117.109.398.457.488.602.034.057.095.177.132.267.105.241.195.346.374.43.14.068.286.082.503.045.343-.058.607-.053.943.016 1.144.23 2.14 1.173 2.581 2.437.385 1.108.276 2.267-.296 3.153-.097.15-.193.27-.333.419-.301.322-.301.722-.001 1.053.493.539.801 1.866.708 3.036-.062.772-.26 1.463-.533 1.854a2.096 2.096 0 0 1-.224.258.916.916 0 0 0-.194.25c-.054.109-.057.128-.057.293v.178l.148.29c.248.476.38.823.498 1.295.253 1.008.231 2.01-.059 2.581a.845.845 0 0 0-.044.098c0 .006.329.009.732.009h.73l.02-.074.036-.134c.019-.076.057-.3.088-.516.029-.217.029-1.016 0-1.258-.11-.875-.295-1.57-.597-2.226-.032-.074-.053-.138-.046-.141.008-.005.057-.074.108-.152.376-.569.607-1.284.724-2.228.031-.26.031-1.378 0-1.628-.083-.645-.182-1.082-.348-1.525a6.083 6.083 0 0 0-.329-.7l-.038-.064.131-.194c.402-.604.636-1.262.727-2.04a6.625 6.625 0 0 0-.024-1.358 5.512 5.512 0 0 0-.939-2.339 5.325 5.325 0 0 0-.95-1.02 8.097 8.097 0 0 1-.186-.152.692.692 0 0 1 .023-.208c.208-1.087.201-2.443-.017-3.503-.19-.924-.535-1.658-.98-2.082-.354-.338-.716-.482-1.15-.455-.996.059-1.8 1.205-2.116 3.01a6.805 6.805 0 0 0-.097.726c0 .036-.007.066-.015.066a.96.96 0 0 1-.149-.078A4.857 4.857 0 0 0 12 3.03c-.832 0-1.687.243-2.456.698a.958.958 0 0 1-.148.078c-.008 0-.015-.03-.015-.066a6.71 6.71 0 0 0-.097-.725C8.997 1.392 8.337.319 7.46.048a2.096 2.096 0 0 0-.585-.041Zm.293 1.402c.248.197.523.759.682 1.388.03.113.06.244.069.292.007.047.026.152.041.233.067.365.098.76.102 1.24l.002.475-.12.175-.118.178h-.278c-.324 0-.646.041-.954.124l-.238.06c-.033.007-.038-.003-.057-.144a8.438 8.438 0 0 1 .016-2.323c.124-.788.413-1.501.696-1.711.067-.05.079-.049.157.013zm9.825-.012c.17.126.358.46.498.888.28.854.36 2.028.212 3.145-.019.14-.024.151-.057.144l-.238-.06a3.693 3.693 0 0 0-.954-.124h-.278l-.119-.178-.119-.175.002-.474c.004-.669.066-1.19.214-1.772.157-.623.434-1.185.68-1.382.078-.062.09-.063.159-.012z"/></symbol></svg>
+<div class="app">
+<aside class="sidebar">
+ <a class="brand" href="#collab" aria-label="AI 개발 작업실 홈" style="text-decoration:none;font-size:20px"><span class="mark">↗</span> AI 작업실</a>
+ <div class="nav-label">AI DEVELOPMENT TOOL</div>
+ <nav class="nav" aria-label="AI 작업실과 기획안" id="nav"></nav>
+ <div class="side-bottom"><strong>AI와 개발하는 작업 도구</strong>협업에서 시작하고,<br>기록은 칸반에서 확인한다.<br><br><span style="font-size:10px">기획 초안 · 2026.11.09</span></div>
+</aside>
+<div class="main-col">
+ <header class="topbar"><div class="breadcrumb"><span id="context">AI 개발 작업실</span> <span style="margin:0 9px;color:#5a6a5e">/</span> <b id="crumb">AI 협업</b></div><span class="badge"><span class="dot"></span> 클릭 가능한 기획안 · 샘플 데이터</span></header>
+ <main class="content" id="main"></main>
+</div>
+</div>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script>
+'use strict';
+const icons={roadmap:'<path d="M4 5h16M4 12h11M4 19h16"/><circle cx="8" cy="5" r="2"/><circle cx="16" cy="19" r="2"/>',map:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',kanban:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',collab:'<circle cx="8" cy="8" r="3"/><path d="M2 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M17 14a5 5 0 0 1 5 5"/>',workspace:'<rect x="2" y="3" width="20" height="16" rx="2"/><path d="m6 8 3 3-3 3M13 14h4M8 22h8"/>',review:'<path d="M14 2H5a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9Z"/><path d="M14 2v7h7m-14 6 3 3 6-6"/>',settings:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/>'};
+const navItems=[['collab','AI 협업','홈'],['workspace','협업 작업실','02'],['review','결과 검토','03'],['kanban','칸반 기록','04'],['settings','설정','05'],['roadmap','개발 순서','06'],['map','페이지 구성','07']];
+const phases=[
+ {title:'기반 만들기',short:'메뉴 · 데이터 · 인증',value:'앱을 열면 AI 협업 홈에서 개발 작업을 시작한다.',pages:['collab','settings','kanban'],features:['AI 협업을 기본 홈으로 설정 · 칸반은 기록 메뉴로 배치','협업 작업과 실행 이력을 별도 저장','브라우저 인증과 요청 권한 검사'],done:'첫 화면에 AI 협업이 열리고, 칸반 기록을 유지하며 인증되지 않은 실행 요청을 차단한다.',boundary:'이 단계에서는 AI를 실행하지 않는다.'},
+ {title:'직접 지휘하기',short:'Claude · Codex 실행',value:'내가 AI에게 일을 나누고, 대화하며 결과를 받는다.',pages:['collab','workspace','settings'],features:['역할별 기본 도구·모델 저장 · 시작할 때 작업별 변경','AI별 대화 · 질문 · 권한 승인','사용 한도 소진 시 사용자가 담당 교체','중단 · 재접속 · 실행 이력 연결'],done:'브라우저를 닫았다 열어도 같은 작업을 확인하고, 중단 결과를 확인한다.',boundary:'기획 → 구현 → 검수 전환은 사용자가 직접 지시한다.'},
+ {title:'원격으로 확장',short:'Remote · 연결 복구',value:'다른 Mac에서도 같은 화면으로 작업한다.',pages:['collab','workspace','settings'],features:['작업할 컴퓨터를 Main 또는 Remote로 선택','수집 권한과 원격 실행 권한 분리','끊김 표시 · 재연결 · 기존 실행 확인'],done:'연결이 끊겨도 원격 작업은 유지하고, 재연결 시 중복 실행하지 않는다.',boundary:'협업 작업 하나는 컴퓨터 한 대에서 진행한다. 재부팅 뒤에는 실행 상태를 확인한다.'},
+ {title:'자동 협업하기',short:'계획 → 구현 → 검증',value:'목표를 주면 AI들이 역할을 나눠 순서대로 진행한다.',pages:['workspace','review'],features:['계획 → 구현 → 테스트 → 검수 자동 진행','별도 작업본에서 변경 · 제한된 재시도','검증 결과와 변경 코드 확인 후 사용자 반영'],done:'테스트·검수 결과가 현재 코드와 일치할 때만 반영할 수 있다.',boundary:'AI의 완료 답변만으로 통과시키지 않는다. 원본 반영은 사용자 확인 후 진행한다.'},
+ {title:'확장하기',short:'Ollama · 병렬 작업',value:'로컬 모델을 참여시키고 여러 작업을 동시에 진행한다.',pages:['collab','workspace','settings'],features:['Ollama 실제 실행 연결 · 요약·검토 역할부터 (지금은 배정 미리보기만)','작업마다 별도 작업본 · 동시 실행 수 제한','여러 컴퓨터 사이의 작업 전달과 충돌 처리'],done:'한 작업의 실패가 다른 작업을 중단시키지 않고, 변경 충돌을 표시한다.',boundary:'로컬 모델의 파일 수정·명령 실행은 별도 권한과 검증을 갖춘 뒤 추가한다.'}
+];
+const pageInfo={
+ kanban:{phase:'기존 기능 유지',title:'이미 한 일을 모아보는 곳',purpose:'기존 Claude·Codex 기록을 자동 수집한다.',features:['프로젝트·컴퓨터별 세션 확인','대화 이력과 검색','Obsidian 연동·보관'],try:'샘플 카드의 “기록 보기”를 눌러보세요.',boundary:'이 화면에서 새 AI 작업을 시작하지 않는다. 협업 진행 상태와 카드 상태는 별도로 관리한다.',index:0},
+ collab:{phase:'1~2단계 · 원격은 3단계',title:'앱의 메인 화면',purpose:'앱을 열면 이곳에서 개발을 시작하고, 진행 중인 작업을 이어간다.',features:['새 협업 만들기 · 역할별 담당을 이번 작업만 변경','프로젝트·실행 컴퓨터 선택','진행 중·확인 필요·완료 작업 확인'],try:'“새 협업”에서 목표를 입력하고 작업실로 이동해보세요.',boundary:'제품의 중심은 AI 개발 작업이다. 칸반은 기존 기록을 확인하는 보조 메뉴로 둔다.',index:1},
+ workspace:{phase:'2단계 · 자동 진행은 4단계',title:'AI와 함께 일하는 곳',purpose:'AI별 역할·대화·승인 요청을 한곳에서 확인한다.',features:['담당 AI에게 지시·검토 요청','승인·일시정지·중단','사용 한도 소진 시 도구·모델 교체 후 이어가기','진행 단계·실행 로그·보조 터미널'],try:'승인에 응답하고 메시지를 보낸 뒤, “사용 한도 소진 예시”로 담당을 바꿔보세요.',boundary:'직접 지휘는 사용자가 다음 단계를 정한다. 자동 진행은 4단계 이후 제공한다.',index:1},
+ review:{phase:'4단계',title:'결과를 확인하고 반영하는 곳',purpose:'변경 파일과 테스트·검수 결과를 확인한다.',features:['원본과 작업본 차이 확인','코드 버전에 연결된 검증 결과','검증 통과 후 반영 또는 수정 요청'],try:'“검증 예시 실행” 후 반영 버튼이 활성화되는지 확인해보세요.',boundary:'AI가 끝났다고 답해도 자동 반영하지 않는다. 검증 후 코드가 바뀌면 재검증한다.',index:3},
+ settings:{phase:'1~3단계 · Ollama는 5단계',title:'연결과 권한을 관리하는 곳',purpose:'역할별 기본 담당·컴퓨터·AI 도구·실행 권한을 설정한다.',features:['역할별 기본 도구·모델 저장','Main·Remote 연결 확인','Claude·Codex·Ollama 상태 확인','실행 범위와 사용자 승인 설정'],try:'역할 기본값을 바꿔 저장한 뒤 새 협업을 열어보세요.',boundary:'메인은 Main으로 표시한다. 원격만 별칭을 지정하며, 기록 수집과 작업 실행을 구분한다.',index:0}
+};
+let state={page:'collab',phase:0,settings:'roles',filter:'all',run:'running',approved:false,verified:false,applied:false,title:'로그인 화면 만들기',goal:'이메일 로그인 화면을 만들고 입력 오류를 표시해주세요.',machine:'Main',mode:'직접 지휘',messages:[],roles:null,defaults:null,defaultsDraft:null,storeStatus:'factory',curRole:'code',blocked:null,handoffs:[],remotes:[],remoteAllowed:false};
+const $=s=>document.querySelector(s);
+function esc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function icon(name){return '<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[name]+'</svg>';}
+function tag(text,type=''){return '<span class="tag '+type+'">'+esc(text)+'</span>';}
+function btn(text,action,cls='',extra=''){return '<button type="button" class="'+cls+'" data-action="'+action+'" '+extra+'>'+text+'</button>';}
+function goButton(page,text){return btn(esc(text||navItems.find(x=>x[0]===page)[1])+' ↗','go','','data-page="'+page+'"');}
+function heading(kicker,title,description,action=''){return '<div class="heading"><div><div class="eyebrow">'+kicker+'</div><h1>'+title+'</h1><p class="lede">'+description+'</p></div>'+action+'</div>';}
+function explain(page){const p=pageInfo[page];return '<aside class="explain"><div class="number">이 페이지의 역할</div><h3>'+p.title+'</h3><p>'+p.purpose+'</p><div class="divider"></div>'+tag(p.phase)+'<ul>'+p.features.map(x=>'<li>'+x+'</li>').join('')+'</ul><strong style="font-size:12px">직접 눌러보기</strong><p style="margin-top:6px">'+p.try+'</p><div class="divider"></div><p>'+p.boundary+'</p>'+btn('개발 순서에서 보기 →','phase-link','','data-phase="'+p.index+'"')+'</aside>';}
+function screen(body,page){return '<div class="screen-label">페이지 미리보기 · 아래 내용은 샘플이며 실제 AI·컴퓨터·파일에 연결되지 않습니다.</div><div class="layout"><div>'+body+'</div>'+explain(page)+'</div>';}
+function phaseDetail(i){const p=phases[i];return '<div class="phase-detail"><div><span class="tag">STEP 0'+(i+1)+' · 개발 예정</span><h2>'+p.title+'</h2><p>'+p.value+'</p><div class="links">'+p.pages.map(x=>goButton(x)).join('')+'</div><p class="phase-note">버튼을 누르면 해당 페이지의 기획 화면으로 이동합니다.</p></div><div><ul class="checklist">'+p.features.map(x=>'<li><span class="check-icon">＋</span>'+x+'</li>').join('')+'<div class="criterion"><span class="label">이 단계의 완료 기준</span>'+p.done+'</div><p style="font-size:12px;margin-top:12px">'+p.boundary+'</p></div></div>';}
+function roadmap(){return heading('BUILD PLAN / 06','AI 개발 작업 도구로.','AI 협업을 메인으로, 작업실과 결과 검토를 중심 흐름으로 만듭니다.',btn('인쇄 · PDF 저장','print'))+
+ '<div class="grid3">'+[['collab','메인 화면','AI 협업','새 개발 작업을 시작하고 진행 상황을 확인한다.'],['kanban','기록 메뉴','칸반 기록','지난 작업과 대화를 찾아본다.'],['settings','공통 사용','설정','컴퓨터·모델·권한을 관리한다.']].map(x=>'<button class="menu-card" data-action="go" data-page="'+x[0]+'">'+tag(x[1],x[0]==='kanban'?'gray':'')+'<span class="arrow">'+icon(x[0])+'</span><h3 class="feature-name">'+x[2]+'</h3><p>'+x[3]+'</p></button>').join('')+'</div>'+
+ '<div class="section-title"><h2>개발은 이 순서로</h2><span class="muted" style="font-size:12px">단계를 눌러 상세 내용 확인</span></div><div class="phase-track" role="group" aria-label="개발 단계">'+phases.map((p,i)=>'<button class="phase '+(state.phase===i?'active':'')+'" data-action="phase" data-phase="'+i+'" aria-pressed="'+(state.phase===i)+'"><span class="phase-no">STEP 0'+(i+1)+'</span><strong>'+p.title+'</strong><small>'+p.short+'</small></button>').join('')+'</div><section class="card" aria-label="선택한 개발 단계">'+phaseDetail(state.phase)+'</section>'+
+ '<div class="intro-card">'+icon('workspace')+'<div><strong>첫 실사용 목표는 2단계입니다.</strong><br>내 Mac에서 Claude·Codex에 일을 맡기고, 대화·승인·중단을 웹으로 처리합니다. 자동 협업과 원격 실행은 이후에 붙입니다.</div></div>'+
+ '<div class="section-title"><h2>사용자는 이렇게 이동합니다</h2>'+goButton('map','전체 페이지 보기')+'</div><div class="card"><div class="flow"><span>AI 협업 · 목표 입력</span><i>→</i><span>작업실 · 지시와 확인</span><i>→</i><span>결과 검토 · 변경 반영</span></div><p class="footnote">별도 메뉴인 칸반에서는 기존 세션 기록을 계속 확인합니다. 결과 검토는 자동 협업을 만드는 4단계에 추가합니다.</p></div>'+
+ '<div class="print-only"><h2>전체 개발 단계</h2>'+phases.map((p,i)=>'<article><h3>'+(i+1)+'. '+p.title+'</h3><p>'+p.value+'</p><ul>'+p.features.map(f=>'<li>'+f+'</li>').join('')+'</ul><p><b>완료 기준:</b> '+p.done+'</p></article>').join('')+'</div><p class="footnote">이 문서는 개발 계획과 화면 예시입니다. 기능 구현 현황이나 확정 일정은 아닙니다. 외부 통신 없이 단일 HTML로 동작하며, 역할 기본값만 이 브라우저에 저장합니다.</p>';}
+function mapPage(){return heading('PAGE MAP / 07','AI 협업을 중심으로.','첫 화면은 AI 협업입니다. 작업실과 결과 검토로 개발을 이어갑니다.')+'<div class="card" style="margin-bottom:22px"><div class="flow"><span class="flow-main">홈 · AI 협업 → 작업실 → 결과 검토</span><span>칸반 기록 · 보조 메뉴</span><span>설정 · 공통 연결</span></div></div><div class="page-map">'+navItems.filter(x=>pageInfo[x[0]]).map(([key])=>[key,pageInfo[key]]).map(([key,p])=>'<button class="map-card" data-action="go" data-page="'+key+'">'+tag(p.phase,key==='kanban'?'gray':'')+'<b>'+navItems.find(x=>x[0]===key)[1]+' ↗</b><p>'+p.purpose+'</p><ul class="checklist">'+p.features.map(x=>'<li style="font-size:12px">· '+x+'</li>').join('')+'</ul></button>').join('')+'<div class="map-card tint"><span class="tag">화면 공통 원칙</span><b>터미널은 필요할 때만</b><p>평소에는 대화·질문·승인 버튼을 사용한다. 자세한 실행 출력이 필요하면 작업실의 터미널을 연다.</p><p style="margin-top:14px">왼쪽의 작업실·결과 검토는 기획안을 둘러보기 위한 바로가기다. 실제 제품에서는 AI 협업의 하위 화면이다.</p></div></div>';}
+function kanban(){const columns=[['진행 중','2',[['Codex','Main','검색 필터 개선','대화 8개 · 방금 전'],['Claude','Remote / home-macStudio','설치 안내 점검','대화 4개 · 3분 전']]],['확인 필요','1',[['Claude','Main','DB 마이그레이션 검토','대화 6개 · 답변 확인 필요']]],['응답 완료','1',[['Codex','Main','README 정리','대화 5개 · 30분 전']]]];return heading('HISTORY / 04','칸반 기록','지난 세션과 대화를 찾는 기록 메뉴입니다. 새 개발 작업은 AI 협업에서 시작합니다.',goButton('collab','AI 협업 홈'))+screen('<div class="toolbar"><b>모든 프로젝트</b>'+tag('자동 수집 · 기존 기능','gray')+'</div><div class="board">'+columns.map(c=>'<section class="column"><div class="column-head">'+c[0]+' <span>'+c[1]+'</span></div>'+c[2].map(t=>'<article class="sample-card"><div class="row">'+tag(t[0],'gray')+'</div><h3>'+t[2]+'</h3><p>'+t[1]+'</p><p>'+t[3]+'</p>'+btn('기록 보기 →','history','quiet','data-title="'+t[2]+'"')+'</article>').join('')+'</section>').join('')+'</div><div class="intro-card"><div><strong>응답 완료 ≠ 개발 검증 완료</strong><br>칸반은 수집한 세션의 상태를 보여줍니다. 새 협업의 테스트·검수 상태는 AI 협업 메뉴에서 관리합니다.</div></div>','kanban');}
+/* ===== 역할별 담당: 도구와 모델 ===== */
+const ROLE_KEYS=['plan','code','test','review'];
+const ROLE_META={plan:{label:'설계',cue:'목표를 작업으로 나눔'},code:{label:'구현',cue:'작업본에서 코드 변경'},test:{label:'테스트',cue:'테스트 실행과 결과 해석'},review:{label:'검수',cue:'분리된 세션으로 확인'}};
+const TOOLS={
+ codex:{name:'Codex',full:'Codex',presets:[['default','도구 기본 모델'],['power','고성능 · 예시'],['fast','빠른 응답 · 예시']]},
+ claude:{name:'Claude',full:'Claude Code',presets:[['default','도구 기본 모델'],['power','고성능 · 예시'],['fast','빠른 응답 · 예시']]},
+ ollama:{name:'Ollama',full:'Ollama 로컬 모델',presets:[['general','로컬 범용 · 예시'],['code','로컬 코드용 · 예시']]}
+};
+const CUSTOM_MODEL='custom',STORE_KEY='ai-workroom.role-defaults.v1';
+const FACTORY_ROLES={plan:{tool:'claude',preset:'default',custom:''},code:{tool:'codex',preset:'default',custom:''},test:{tool:'codex',preset:'default',custom:''},review:{tool:'claude',preset:'default',custom:''}};
+const cloneAssign=a=>({tool:a.tool,preset:a.preset,custom:a.custom||''});
+const cloneRoles=r=>Object.fromEntries(ROLE_KEYS.map(k=>[k,cloneAssign(r[k])]));
+function validModelName(v){return /^[A-Za-z0-9][A-Za-z0-9._:\/-]{0,59}$/.test(v)&&!/^(sk|pk|key|token|api|secret)[-_]/i.test(v);}
+function modelName(a){if(a.preset===CUSTOM_MODEL)return a.custom;const p=TOOLS[a.tool].presets.find(x=>x[0]===a.preset);return p?p[1]:'';}
+function sameAssign(a,b){return a.tool===b.tool&&modelName(a)===modelName(b);}
+function assignLabel(a){return TOOLS[a.tool].name+' / '+modelName(a);}
+function validAssign(a){if(!a||typeof a!=='object'||!Object.prototype.hasOwnProperty.call(TOOLS,a.tool))return false;if(a.preset===CUSTOM_MODEL)return typeof a.custom==='string'&&validModelName(a.custom);return TOOLS[a.tool].presets.some(x=>x[0]===a.preset);}
+function loadDefaults(){
+ let raw;try{raw=window.localStorage.getItem(STORE_KEY);}catch(_){return {roles:cloneRoles(FACTORY_ROLES),status:'unavailable'};}
+ if(raw===null)return {roles:cloneRoles(FACTORY_ROLES),status:'factory'};
+ try{const d=JSON.parse(raw);if(d&&d.v===1&&d.roles&&ROLE_KEYS.every(k=>validAssign(d.roles[k])))return {roles:cloneRoles(d.roles),status:'saved'};}catch(_){}
+ return {roles:cloneRoles(FACTORY_ROLES),status:'corrupt'};
+}
+function persistDefaults(){try{window.localStorage.setItem(STORE_KEY,JSON.stringify({v:1,roles:cloneRoles(state.defaults)}));state.storeStatus='saved';return true;}catch(_){state.storeStatus='unavailable';return false;}}
+function clearDefaults(){try{window.localStorage.removeItem(STORE_KEY);state.storeStatus='factory';return true;}catch(_){state.storeStatus='unavailable';return false;}}
+function agentMessage(r,text){const a=state.roles[r];return {name:TOOLS[a.tool].name,tool:a.tool,model:modelName(a),role:ROLE_META[r].label,text};}
+function seedMessages(){return [agentMessage('plan','이메일 입력, 비밀번호 입력, 오류 안내로 나누겠습니다. 구현 담당은 별도 작업본에서 화면을 만듭니다.'),agentMessage('code','계획에 맞춰 로그인 화면을 작업하고 있습니다. 완료 후 테스트 결과와 변경 내용을 전달하겠습니다.')];}
+function toolMark(tool,cls=''){return '<svg class="sym sym-'+tool+' '+cls+'" viewBox="0 0 24 24" aria-hidden="true"><use href="#sym-'+tool+'"/></svg>';}
+function presetOptions(a){return TOOLS[a.tool].presets.map(p=>'<option value="'+p[0]+'"'+(a.preset===p[0]?' selected':'')+'>'+p[1]+'</option>').join('')+'<option value="'+CUSTOM_MODEL+'"'+(a.preset===CUSTOM_MODEL?' selected':'')+'>직접 입력…</option>';}
+function roleHint(r,a){const h=[];if(r==='test')h.push('통과 여부는 AI 답변이 아니라 실행 결과로 판정');if(a.tool==='ollama')h.push('실제 실행은 5단계 · 지금은 배정 미리보기');if(a.preset===CUSTOM_MODEL)h.push('확인되지 않은 이름 · 실제 구현에서 연결 확인');return h.join(' · ');}
+function roleRow(r,a){const m=ROLE_META[r];return '<div class="role-row" data-r="'+r+'" style="--ac:var(--c-'+r+')"><div class="role-who"><span class="role-tile">'+toolMark(a.tool)+'</span><div><b>'+m.label+'</b><small>'+m.cue+'</small></div></div>'+
+ '<label>AI 도구<select data-rf="tool" name="tool_'+r+'" aria-label="'+m.label+' AI 도구">'+Object.keys(TOOLS).map(k=>'<option value="'+k+'"'+(a.tool===k?' selected':'')+'>'+TOOLS[k].full+'</option>').join('')+'</select></label>'+
+ '<label>모델<select data-rf="preset" name="preset_'+r+'" aria-label="'+m.label+' 모델">'+presetOptions(a)+'</select></label>'+
+ '<span class="role-flag" aria-live="off"></span>'+
+ '<label class="role-custom"'+(a.preset===CUSTOM_MODEL?'':' hidden')+'>모델 이름<input data-rf="custom" name="custom_'+r+'" value="'+esc(a.custom||'')+'" maxlength="60" autocomplete="off" spellcheck="false" aria-label="'+m.label+' 모델 이름" placeholder="예: my-model-name"></label>'+
+ '<p class="role-hint">'+esc(roleHint(r,a))+'</p></div>';}
+function readRow(row){const tool=row.querySelector('[data-rf=tool]').value,preset=row.querySelector('[data-rf=preset]').value;return {tool,preset,custom:preset===CUSTOM_MODEL?row.querySelector('[data-rf=custom]').value.trim():''};}
+function readRoleForm(form){const out={};form.querySelectorAll('.role-row').forEach(row=>{out[row.dataset.r]=readRow(row);});return out;}
+function checkRoleForm(form){let good=true;form.querySelectorAll('.role-row').forEach(row=>{const a=readRow(row),input=row.querySelector('[data-rf=custom]');const bad=a.preset===CUSTOM_MODEL&&!validModelName(a.custom);input.setCustomValidity(bad?'영문·숫자와 . _ : / - 로 60자 이내만 입력하세요. 키나 토큰은 입력하지 마세요.':'');if(bad)good=false;});return good&&form.reportValidity();}
+function syncRoleRow(row,changed){
+ const toolSel=row.querySelector('[data-rf=tool]'),presetSel=row.querySelector('[data-rf=preset]');
+ if(changed==='tool'){presetSel.innerHTML=presetOptions({tool:toolSel.value,preset:TOOLS[toolSel.value].presets[0][0]});}
+ const a=readRow(row),box=row.querySelector('.role-custom'),input=box.querySelector('input');box.hidden=a.preset!==CUSTOM_MODEL;input.setCustomValidity('');
+ row.querySelector('.role-tile').innerHTML=toolMark(a.tool);row.querySelector('.role-hint').textContent=roleHint(row.dataset.r,a);
+}
+function refreshRoleForm(form){
+ const kind=form.dataset.kind,roles=readRoleForm(form);
+ if(kind==='defaults'){state.defaultsDraft=roles;const dirty=ROLE_KEYS.some(k=>JSON.stringify(roles[k])!==JSON.stringify(state.defaults[k]));form.querySelector('[type=submit]').disabled=!dirty;const f=$('#defaults-flag');f.textContent=dirty?'저장 안 됨':'저장된 기본값과 같음';f.className='tag '+(dirty?'amber':'gray');if(!dirty)state.defaultsDraft=null;}
+ else if(kind==='task'){let n=0;form.querySelectorAll('.role-row').forEach(row=>{const same=sameAssign(roles[row.dataset.r],state.defaults[row.dataset.r]);if(!same)n++;const f=row.querySelector('.role-flag');f.textContent=same?'기본값':'이번 작업만';f.className='role-flag '+(same?'':'over');});$('#task-role-sum').textContent=n?'이번 작업만 '+n+'개 변경 · 저장된 기본값은 그대로':'저장된 기본값 그대로 시작';}
+ else if(kind==='limit'){const r=state.blocked.role,next=roles[r],cur=state.roles[r],same=sameAssign(cur,next);$('#limit-next').innerHTML=toolMark(next.tool)+'<div><b>'+esc(TOOLS[next.tool].full)+'</b><small>'+esc(modelName(next)||'모델 이름 입력 필요')+'</small></div>';form.querySelector('[type=submit]').disabled=same;$('#limit-same').hidden=!same;}
+}
+function completedRoles(role){return ROLE_KEYS.slice(0,ROLE_KEYS.indexOf(role));}
+function handoffSummary(role){const done=completedRoles(role);return [['목표',state.goal],['완료',done.length?done.map(k=>ROLE_META[k].label+' ('+TOOLS[state.roles[k].tool].name+')').join(', '):'아직 없음'],['현재',ROLE_META[role].label+' 진행 중 멈춤 · 작업본 변경은 유지'],['다음','새 담당이 작업본 상태를 확인한 뒤 '+ROLE_META[role].label+' 이어가기']];}
+function limitDialog(){
+ if(!state.blocked)return;const r=state.blocked.role,cur=state.roles[r],first=Object.keys(TOOLS).find(k=>k!==cur.tool),next={tool:first,preset:TOOLS[first].presets[0][0],custom:''};
+ modal('담당 AI 교체','<b>'+ROLE_META[r].label+'</b> 단계가 사용 한도 소진 예시로 멈춰 있습니다. 실제 사용량을 확인한 것이 아닙니다.',
+ '<form id="limit-form" class="role-form" data-kind="limit"><div class="swap"><div class="swap-card"><span>현재</span><div class="swap-who">'+toolMark(cur.tool)+'<div><b>'+esc(TOOLS[cur.tool].full)+'</b><small>'+esc(modelName(cur))+'</small></div></div></div><i aria-hidden="true">→</i><div class="swap-card next"><span>교체 후</span><div class="swap-who" id="limit-next"></div></div></div>'+
+ '<div class="role-ed">'+roleRow(r,next)+'</div><p class="form-error" id="limit-same" hidden>현재와 다른 도구나 모델을 골라주세요.</p>'+
+ '<h3 class="sub-h">인수 요약 · 검토 후 진행</h3><dl class="handoff">'+handoffSummary(r).map(x=>'<div><dt>'+x[0]+'</dt><dd>'+esc(x[1])+'</dd></div>').join('')+'</dl>'+
+ '<div class="notice">데모입니다. 숨은 대화 문맥·로그인·권한은 자동으로 옮겨지지 않습니다. 실제 제품은 저장된 작업 문맥으로 새 세션을 열고 연결과 권한을 확인하며, 쓰기 중 멈췄다면 실제 파일 상태를 대조한 뒤 다시 시도합니다.</div>'+
+ '<label class="check-line"><input type="checkbox" name="saveDefault"> 이 선택을 '+ROLE_META[r].label+' 기본값으로도 저장</label><div class="form-actions">'+btn('취소 · 멈춘 상태 유지','limit-cancel')+'<button type="submit" class="primary">교체하고 이어가기</button></div></form>','',true);
+ refreshRoleForm($('#limit-form'));
+}
+const RELAY_ROLES=['me','plan','code','test','review'];
+const RELAY_STEPS=['목표','계획','구현','테스트','검수','결과 확인'];
+const RELAY_SCENES=[
+ {step:0,who:'me',art:'goal',status:'목표 수신',diff:'',say:'목표를 정했어요',line:'목표와 담당을 정하면 릴레이가 시작됩니다.',dur:1900,edge:'me-plan',carry:'목표'},
+ {step:1,who:'plan',art:'plan',status:'계획 작성',diff:'',say:'작업 3개로 나눴어요',line:'목표를 작업 3개로 나누고 구현 담당에게 넘깁니다.',dur:2800,edge:'plan-code',carry:'계획'},
+ {step:2,who:'code',art:'code',status:'변경 중',diff:'+14 −3',say:'작업본에서 만드는 중',line:'원본은 그대로 두고 별도 작업본에서 화면을 만듭니다.',dur:3000,edge:'code-test',carry:'코드'},
+ {step:3,who:'test',art:'fail',status:'테스트 2/3',diff:'+14 −3',say:'1개 실패, 되돌려요',line:'테스트 3개 중 1개가 실패해 구현 담당에게 되돌립니다.',dur:2700,edge:'test-code',carry:'수정 요청',fail:true},
+ {step:2,who:'code',art:'fix',status:'수정 완료',diff:'+18 −3',say:'오류 안내를 고쳤어요',line:'실패한 부분을 고쳐 테스트로 다시 보냅니다.',dur:2300,edge:'code-test',carry:'코드'},
+ {step:3,who:'test',art:'pass',status:'테스트 3/3',diff:'+18 −3',say:'실행 결과 3/3 통과',line:'테스트 명령 결과 3/3 통과. AI 답변이 아니라 실행 결과로 판정하고 검수로 넘깁니다.',dur:2000,edge:'test-review',carry:'결과'},
+ {step:4,who:'review',art:'review',status:'검수 중',diff:'+18 −3',say:'별도 세션으로 검수',line:'구현과 분리된 세션이 코드와 테스트 결과를 확인합니다.',dur:2900,edge:'review-me',carry:'검수 의견'},
+ {step:5,who:'me',art:'ready',status:'검토 대기',diff:'+18 −3',say:'내 차례예요',line:'AI가 끝났다고 반영되지 않습니다. 결과를 보고 직접 정하세요.',dur:7000,edge:null}
+];
+function relayRole(r){
+ const v={plan:{from:'목표',to:'작업 계획',desc:'목표를 작게 나누고 구현 순서를 정합니다.',page:'workspace',cta:'작업실 열기'},code:{from:'작업 계획',to:'변경 코드',desc:'별도 작업본에서만 코드를 바꿉니다. 원본은 그대로입니다.',page:'workspace',cta:'작업실 열기'},test:{from:'변경 코드',to:'테스트 결과',desc:'테스트를 실행하고 결과를 해석합니다. 통과 여부는 AI 답변이 아니라 실행 결과로 판정하며, 실패하면 구현으로 되돌립니다.',page:'workspace',cta:'작업실 열기'},review:{from:'코드 · 테스트 결과',to:'검수 의견',desc:'구현과 분리된 세션에서 결과를 확인합니다.',page:'review',cta:'결과 검토'}};
+ if(r==='me')return {name:'나',full:'나',model:'',tool:null,role:'목표 · 최종 확인',from:'검수 의견',to:'목표',desc:'목표를 주고, 결과를 볼지 고칠지 직접 정합니다. 원본 반영은 항상 사용자 확인 후입니다.',page:'review',cta:'결과 검토'};
+ const a=state.roles[r],t=TOOLS[a.tool];return Object.assign({name:t.name,full:t.full,model:modelName(a),tool:a.tool,role:ROLE_META[r].label},v[r]);
+}
+function relayBot(r){
+ const shells={plan:'<circle class="shell" cx="40" cy="40" r="26"/>',code:'<rect class="shell" x="14" y="14" width="52" height="52" rx="15"/>',test:'<path class="shell" d="M40 11 65 25.5v29L40 69 15 54.5v-29Z"/>',review:'<rect class="shell" x="19" y="19" width="42" height="42" rx="11" transform="rotate(45 40 40)"/>'};
+ const fx={plan:'<g class="fx fx-orbit"><circle cx="40" cy="40" r="36" stroke-dasharray="2 7"/><circle class="solid" cx="76" cy="40" r="4"/></g>',code:'<g class="fx fx-code"><path d="M5 31-3 40l8 9"/><path d="m75 31 8 9-8 9"/></g>',test:'<g class="fx fx-test"><path d="m-5 12 4 4 7-8"/><path d="m34-5 4 4 7-8"/><path d="m74 12 4 4 7-8"/></g>',review:'<g class="fx fx-lens"><circle cx="60" cy="58" r="12"/><path d="m69 67 9 9"/></g>'};
+ if(r==='me')return '<svg class="bot" viewBox="0 0 80 80" aria-hidden="true"><circle class="halo" cx="40" cy="40" r="38"/><circle class="fx fx-me" cx="40" cy="40" r="36"/><path class="shell" d="M40 14c15 0 26 11 26 27S55 68 40 68 14 57 14 41s11-27 26-27Z"/><g class="eyes"><rect class="eye" x="27" y="31" width="7" height="12" rx="3.5"/><rect class="eye" x="46" y="31" width="7" height="12" rx="3.5"/></g><path class="mouth m-idle" d="M36 52h8"/><path class="mouth m-work" d="M35 51q5 4 10 0"/><path class="mouth m-happy" d="M32 49q8 9 16 0"/><path class="mouth m-sad" d="M33 55q7-6 14 0"/></svg>';
+ const tool=state.roles[r].tool,sz=r==='review'?30:34,o=(80-sz)/2;
+ return '<svg class="bot" viewBox="0 0 80 80" aria-hidden="true"><circle class="halo" cx="40" cy="40" r="38"/>'+fx[r]+shells[r]+'<use class="bot-mark sym-'+tool+'" href="#sym-'+tool+'" x="'+o+'" y="'+o+'" width="'+sz+'" height="'+sz+'"/></svg>';
+}
+function collabTasks(){const b=state.blocked;return [
+ {title:'검색 결과 정렬 개선',status:'검토 대기',desc:'Main · Codex + Claude · 자동 진행 예시',target:'review',kind:'active',cls:'pending',step:5,cta:'결과 검토 →'},
+ {title:state.title,status:b?'한도 소진 · 담당 선택 대기':state.applied?'완료':state.run==='stopped'?'중단':state.run==='paused'?'일시정지':'진행 중',desc:state.machine+' · '+state.mode,agents:true,target:b?'limit':'workspace',kind:state.applied?'done':'active',cls:b?'blocked':state.applied?'done-card':state.run==='running'?'now':'now held',step:state.applied?6:ROLE_KEYS.indexOf(state.curRole)+1,cta:b?'담당 교체 →':state.applied?'작업실 보기 →':'이어가기 →'},
+ {title:'설치 가이드 점검',status:'완료',desc:'Main · Claude · 직접 지휘 예시',target:'history',kind:'done',cls:'done-card',step:6,cta:'기록 보기 →'}
+];}
+function taskList(){const visible=collabTasks().filter(t=>state.filter==='all'||t.kind===state.filter);if(!visible.length)return '<div class="t-empty">이 분류의 협업이 없습니다.</div>';return visible.map(t=>'<article class="t-card '+t.cls+'"><span class="t-status">'+esc(t.status)+'</span><h3>'+esc(t.title)+'</h3><p>'+esc(t.desc)+'</p>'+(t.agents?'<div class="t-agents">'+ROLE_KEYS.map(r=>'<span style="--ac:var(--c-'+r+')" title="'+esc(ROLE_META[r].label+': '+assignLabel(state.roles[r]))+'">'+toolMark(state.roles[r].tool)+ROLE_META[r].label+'</span>').join('')+'</div>':'')+'<div class="mini" role="img" aria-label="진행 단계 '+Math.min(t.step+1,6)+' / 6">'+RELAY_STEPS.map((_,i)=>'<i class="'+(i<t.step?'on':i===t.step?'on now-seg':'')+'"></i>').join('')+'</div>'+btn(t.cta,t.target==='history'?'history':t.target==='limit'?'limit-open':'go','t-open','data-page="'+t.target+'" data-title="'+esc(t.title)+'" aria-label="'+esc(t.title)+' '+esc(t.cta.replace(' →',''))+'"')+'</article>').join('');}
+let homeDraft='';
+let composerObserver;
+function homeComposer(){return '<div class="prompt-dock"><form class="prompt" id="home-prompt"><textarea id="home-goal" name="goal" rows="1" maxlength="1000" aria-label="만들고 싶은 것" aria-describedby="prompt-hint" placeholder="무엇을 만들까요?">'+esc(homeDraft)+'</textarea><div class="prompt-footer"><div class="chips">'+['로그인 화면','검색 필터','README 정리'].map(x=>btn(x,'prompt-chip','chip','data-goal="'+x+' 만들어주세요."')).join('')+'</div><div class="prompt-actions"><span class="prompt-hint" id="prompt-hint">Enter 시작 · Shift+Enter 줄바꿈</span><button type="submit" class="cta">＋ 새 협업</button></div></div></form></div>';}
+function resizePrompt(){const g=$('#home-goal');if(!g)return;g.style.height='auto';g.style.height=g.scrollHeight+'px';}
+function syncComposer(){if(composerObserver)composerObserver.disconnect();const dock=document.querySelector('.prompt-dock');if(!dock)return;resizePrompt();composerObserver=new ResizeObserver(()=>{document.querySelector('.app').style.setProperty('--composer-height',dock.getBoundingClientRect().height+'px');});composerObserver.observe(dock);}
+function collab(){const p=pageInfo.collab;
+ return '<div class="home" id="home" data-motion="off">'+
+ '<section class="hero rise"><div><div class="eyebrow">HOME / AI DEVELOPMENT</div><h1>AI 협업</h1><div class="hero-sub"><span>전체 협업 · 예시 <b>3</b></span><span>실행 위치 <b>'+esc(state.machine)+'</b></span><span>Remote / home-macStudio · <b>3단계</b></span></div></div>'+
+ '<div class="quick"><button type="button" class="q q-review" data-action="go" data-page="review"><small>내 차례</small><b>확인할 결과 1</b><span class="arr" aria-hidden="true">→</span></button><button type="button" class="q" data-action="'+(state.blocked?'limit-open':'go')+'" data-page="workspace"><small>'+(state.blocked?'담당 선택 필요':state.applied?'완료된 작업':'이어가기')+'</small><b>'+esc(state.title)+'</b><span class="arr" aria-hidden="true">→</span></button></div></section>'+
+
+ '<div class="deck rise d2"><section class="stage-panel" aria-label="협업 릴레이 샘플 재생"><div class="stage" id="stage"><div class="aura" id="aura"></div>'+
+  '<svg class="wires" id="wires" aria-hidden="true"><rect class="zone" id="zone"/><path class="ring" id="ring"/><g id="edges"></g><path class="beam" id="beam"/><g class="baton" id="baton"><circle r="26"/><rect class="b-bg" rx="11" height="24" y="-12"/><text></text></g></svg>'+
+  '<div class="hud"><span class="sim-pill"><i></i><span id="sim-text">시뮬레이션 · 샘플 재생</span></span><span class="hud-btns">'+btn('↺ 처음부터','stage-restart','hud-restart')+btn('움직임 끄기','stage-motion','','id="motion-btn"')+'</span></div>'+
+  '<div class="zone-label" id="zone-label"></div><div class="origin-note" id="origin-note">원본 반영은<br>내 확인 후에만</div>'+
+  '<div class="art" id="art" data-art="goal"><div class="art-bar"><i></i><i></i><i></i><b>'+esc(state.title)+'</b></div><div class="art-view"><div class="art-empty"><span>목표 도착</span><small>샘플 화면을 준비합니다</small></div><div class="a-title"></div><div class="a-row k1"><label>이메일</label><div class="a-input"></div><span class="a-tick"></span></div><div class="a-row k2"><label>비밀번호</label><div class="a-input"></div><span class="a-tick"></span></div><div class="a-row k3"><label>오류 안내</label><div class="a-input"></div><span class="a-tick"></span></div><div class="a-btn">확인</div><div class="scan"></div></div><div class="art-foot"><span id="art-status"></span><span id="art-diff"></span></div></div>'+
+  RELAY_ROLES.map(r=>{const x=relayRole(r);return '<button type="button" class="station" data-role="'+r+'" data-state="idle" data-action="stage-focus" aria-pressed="false"><span class="bot-wrap">'+relayBot(r)+'<span class="st-badge" aria-hidden="true"></span></span><span class="st-name"'+(x.model?' title="'+esc(x.full+' / '+x.model)+'"':'')+'><b>'+esc(x.name)+'</b>'+(x.model?'<span class="st-model">'+esc(x.model)+'</span>':'')+'<small>'+esc(x.role==='목표 · 최종 확인'?'목표 · 확인':x.role)+'</small></span><span class="bubble"></span></button>';}).join('')+
+ '</div><div class="cap" id="cap"><span class="cap-who" id="cap-who"></span><p class="cap-line" id="cap-line" aria-live="off"></p><button type="button" class="cap-cta" id="cap-cta" data-action="go" data-page="workspace"></button></div>'+
+ '<div class="inspect" id="inspect" hidden></div>'+
+ '<div class="relay" role="group" aria-label="협업 단계 바로 보기"><span class="relay-group g1">AI 협업</span>'+btn('작업실 ↗','go','relay-group g2 as-link','data-page="workspace"')+btn('결과 검토 ↗','go','relay-group g3 as-link','data-page="review"')+RELAY_STEPS.map((s,i)=>'<button type="button" class="rstep" data-action="stage-step" data-step="'+i+'"><i>'+(i+1)+'</i><span>'+s+'</span></button>').join('')+'</div></section>'+
+ '<aside class="rail" aria-label="내 협업 목록"><div class="rail-head"><h2>이어서 할 일</h2><div class="tabs" role="group" aria-label="협업 필터">'+[['all','전체'],['active','진행·확인 필요'],['done','완료']].map(x=>btn(x[1],'filter',state.filter===x[0]?'active':'','data-filter="'+x[0]+'" aria-pressed="'+(state.filter===x[0])+'"')).join('')+'</div></div><div class="t-list" id="t-list">'+taskList()+'</div></aside></div>'+
+ '<section class="home-explain rise d3" aria-label="이 페이지의 역할"><div><div class="number">이 페이지의 역할</div><h3>'+p.title+'</h3><p>'+p.purpose+'</p><p style="margin-top:8px">'+p.boundary+'</p></div><div>'+tag(p.phase)+'<ul>'+p.features.map(x=>'<li>'+x+'</li>').join('')+'</ul></div><div><strong>직접 눌러보기</strong><p style="margin-top:3px">'+p.try+' 역할 심볼과 아래 단계도 누를 수 있습니다.</p>'+btn('개발 순서에서 보기 →','phase-link','','data-phase="'+p.index+'"')+'</div><p class="home-sample">페이지 미리보기 · 위 움직임은 정해진 샘플을 재생할 뿐, 실제 AI·컴퓨터·파일에 연결되지 않습니다. 작업을 열면 협업 작업실로 이동하고, 지난 세션은 칸반 기록에서 찾습니다.</p></section>'+homeComposer()+'</div>';}
+const HomeStage=(()=>{
+ const HAND=950,mq=window.matchMedia('(prefers-reduced-motion: reduce)');
+ let home=null,stage=null,scene=0,phase='work',t=0,last=0,raf=0,focus=null,ro=null,io=null,onScreen=true,userMotion=null,geo=null,cue=false;
+ const wantsMotion=()=>userMotion===null?!mq.matches:userMotion;
+ const BLOCK_VIEW={plan:{scene:1,art:'plan'},code:{scene:2,art:'code'},test:{scene:3,art:'fix'},review:{scene:6,art:'pass'}};
+ const heldScene=()=>state.applied?RELAY_SCENES.length-1:state.blocked?BLOCK_VIEW[state.blocked.role].scene:state.run!=='running'?2:-1;
+ const canRun=()=>!!home&&wantsMotion()&&!document.hidden&&onScreen&&heldScene()<0;
+ const q=s=>stage.querySelector(s),rootColor=r=>'var(--c-'+r+')';
+ function layout(){
+  const r=stage.getBoundingClientRect(),w=r.width,narrow=w<560;stage.classList.toggle('narrow',narrow);
+  const h=stage.getBoundingClientRect().height,n=narrow?60:Math.min(92,Math.max(76,w*.1)),lab=narrow?44:52;
+  const rx=w/2-(narrow?42:Math.max(90,w*.12)),top=56+n/2,bottom=h-15-lab-n/2,ry=(bottom-top)/1.809,cy=bottom-ry,cx=w/2;
+  const pos={};RELAY_ROLES.forEach((role,i)=>{const a=(90+72*i)*Math.PI/180;pos[role]={x:cx+rx*Math.cos(a),y:cy+ry*Math.sin(a)};});
+  const arc=(a,b)=>'M'+a.x+' '+a.y+'A'+rx+' '+ry+' 0 0 1 '+b.x+' '+b.y;
+  const artW=narrow?Math.min(w*(w<340?.4:.46),340):Math.min(w*.35,340,2*(cx-pos.code.x-Math.max(n/2,58)-8)),codeLabel=pos.code.y+n/2+(narrow?lab:6),artTop=Math.max(codeLabel+4,pos.code.y+n*.55),artBottom=pos.me.y-n/2-(narrow?14:10),artH=Math.min(artBottom-artTop,narrow?230:250),artY=artTop+(artBottom-artTop-artH)/2;
+  const art=q('#art');art.style.cssText='left:'+(cx-artW/2)+'px;top:'+artY+'px;width:'+artW+'px;height:'+artH+'px';
+  geo={w,h,n,cx,cy,pos,art:{x:cx,y:artY+artH/2},edges:{'me-plan':{d:arc(pos.me,pos.plan),c:'me'},'plan-code':{d:arc(pos.plan,pos.code),c:'plan'},'code-test':{d:arc(pos.code,pos.test),c:'code'},'test-review':{d:arc(pos.test,pos.review),c:'test'},'review-me':{d:arc(pos.review,pos.me),c:'review'},'test-code':{d:'M'+pos.test.x+' '+pos.test.y+'Q'+cx+' '+(pos.test.y+n*.75)+' '+pos.code.x+' '+pos.code.y,c:'fail',back:true}}};
+  stage.querySelector('#wires').setAttribute('viewBox','0 0 '+w+' '+h);
+  const zb=pos.me.y-8,zone=q('#zone');[['x',7],['y',46],['width',w-14],['height',zb-46],['rx',20]].forEach(a=>zone.setAttribute(a[0],a[1]));
+  q('#ring').setAttribute('d','M'+(cx-rx)+' '+cy+'A'+rx+' '+ry+' 0 1 1 '+(cx+rx)+' '+cy+'A'+rx+' '+ry+' 0 1 1 '+(cx-rx)+' '+cy);
+  q('#edges').innerHTML=Object.keys(geo.edges).map(k=>'<path class="edge'+(geo.edges[k].back?' back':'')+'" data-edge="'+k+'" d="'+geo.edges[k].d+'" stroke="'+(k==='test-code'?'var(--c-fail)':rootColor(geo.edges[k].c))+'"/>').join('');
+  Object.keys(geo.edges).forEach(k=>{const el=q('[data-edge="'+k+'"]');geo.edges[k].el=el;geo.edges[k].len=el.getTotalLength();});
+  const labW=narrow?Math.max(60,Math.min(88,2*(cx-artW/2-pos.plan.x-4),2*pos.plan.x-4)):116;stage.style.setProperty('--lab',labW+'px');stage.querySelectorAll('.station').forEach(el=>{const p=pos[el.dataset.role];el.style.left=(p.x-n/2)+'px';el.style.top=(p.y-n/2)+'px';el.style.setProperty('--n',n+'px');});
+  const zl=q('#zone-label');zl.innerHTML='<b>'+esc(state.machine)+'</b>별도 작업본 · 샘플';zl.style.cssText='left:17px;top:'+(zb+7)+'px';
+  const on=q('#origin-note');on.style.cssText='left:'+(pos.me.x+n/2+(narrow?6:18))+'px;top:'+(zb+7)+'px';
+ }
+ function paint(){
+  if(!stage||!geo)return;const s=RELAY_SCENES[scene],seen=new Set();RELAY_SCENES.slice(0,scene).forEach(x=>seen.add(x.who));const atEnd=scene===RELAY_SCENES.length-1,held=heldScene();
+  stage.dataset.scene=scene;stage.dataset.phase=phase;stage.style.setProperty('--ac',rootColor(s.who));
+  stage.querySelectorAll('.station').forEach(el=>{const r=el.dataset.role,x=relayRole(r),blockedHere=!!state.blocked&&scene===held&&state.blocked.role===r,active=r===s.who,st=blockedHere?'blocked':active?(s.fail&&!state.blocked?'fail':'working'):(r==='me'&&atEnd?'working':seen.has(r)?'done':'idle');el.dataset.state=st;
+   q('[data-role="'+r+'"] .st-badge').textContent=st==='fail'||st==='blocked'?'!':'✓';
+   el.querySelector('.bubble').textContent=blockedHere?'사용 한도 소진 · 예시':active?s.say:'';
+   el.classList.toggle('focused',focus===r);el.setAttribute('aria-pressed',String(focus===r));
+   el.setAttribute('aria-label',x.full+(x.model?' '+x.model:'')+' '+x.role+' · '+({idle:'대기',working:'샘플 진행 중',done:'샘플 완료',fail:'샘플 실패',blocked:'사용 한도 소진 예시, 담당 선택 대기'})[st]+' · 역할 보기');
+   const p=geo.pos[r],tg=active&&s.edge?geo.pos[s.edge.split('-')[1]]:geo.art,dx=tg.x-p.x,dy=tg.y-p.y,m=Math.hypot(dx,dy)||1,eyes=el.querySelector('.eyes');if(eyes){eyes.style.setProperty('--lx',(dx/m*2.6).toFixed(1)+'px');eyes.style.setProperty('--ly',(dy/m*2.2).toFixed(1)+'px');}});
+  Object.values(geo.edges).forEach(e=>{e.el.classList.remove('lit');e.el.removeAttribute('stroke-dasharray');e.el.removeAttribute('stroke-dashoffset');});
+  RELAY_SCENES.slice(0,scene).forEach(x=>{if(x.edge)geo.edges[x.edge].el.classList.add('lit');});
+  const p=geo.pos[s.who];q('#beam').setAttribute('d','M'+p.x+' '+p.y+'L'+geo.art.x+' '+geo.art.y);
+  q('#aura').style.transform='translate('+p.x+'px,'+p.y+'px)';q('#aura').style.background='radial-gradient(closest-side,'+rootColor(s.who)+',transparent)';
+  const blockHere=!!state.blocked&&scene===held;q('#art').dataset.art=blockHere?BLOCK_VIEW[state.blocked.role].art:s.art;q('#art-status').textContent=blockHere?'담당 선택 대기':state.applied&&atEnd?'반영 완료 · 예시':s.status;q('#art-diff').textContent=s.diff;
+  q('#baton').classList.remove('show');
+  const x=relayRole(s.who),who=home.querySelector('#cap-who'),line=home.querySelector('#cap-line'),cta=home.querySelector('#cap-cta');
+  who.textContent=x.name+(s.who==='me'?'':' · '+x.role);who.style.setProperty('--ac',rootColor(s.who));
+  const text=scene===held?(state.blocked?ROLE_META[state.blocked.role].label+' 담당의 사용 한도 소진 예시로 멈췄습니다. 도구와 모델을 골라야 이어갑니다.':state.applied?'예시 작업을 반영했습니다. 실제 파일은 바뀌지 않았습니다.':state.run==='stopped'?'이 예시 작업은 중단되었습니다. 새 협업으로 다시 시작하세요.':'이 예시 작업은 일시정지 상태입니다. 작업실에서 다시 시작할 수 있습니다.'):s.line;
+  if(line.textContent!==text){line.setAttribute('aria-live',cue?'polite':'off');line.textContent=text;line.style.animation='none';void line.offsetWidth;line.style.animation='';}
+  home.querySelector('#cap').classList.toggle('turn',atEnd&&!state.applied&&!blockHere);home.querySelector('#cap').classList.toggle('block-cap',blockHere);
+  const toReview=atEnd||s.who==='review';cta.dataset.page=toReview?'review':'workspace';cta.dataset.action=blockHere?'limit-open':'go';cta.textContent=blockHere?'담당 교체 ↗':toReview?'결과 검토 ↗':'작업실 열기 ↗';
+  home.querySelectorAll('.rstep').forEach(b=>{const i=Number(b.dataset.step),now=i===s.step;b.classList.toggle('past',i<s.step);if(now)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
+  status();cue=false;
+ }
+ function status(){
+  if(!home)return;const held=heldScene(),on=canRun();home.dataset.motion=on?'on':'off';
+  const b=home.querySelector('#motion-btn');b.textContent=wantsMotion()?'움직임 끄기':'움직임 켜기';
+  b.disabled=held>=0;
+  home.querySelector('#sim-text').textContent=state.blocked?'한도 소진 · 샘플':state.applied?'반영 완료 · 샘플':state.run==='stopped'?'중단됨 · 샘플':state.run==='paused'?'일시정지 · 샘플':wantsMotion()?(stage.classList.contains('narrow')?'샘플 재생 중':'시뮬레이션 · 샘플 재생'):(userMotion===null?'동작 줄이기 · 단계를 눌러 보기':'정지 · 단계를 눌러 보기');
+ }
+ function drawHand(p){
+  const s=RELAY_SCENES[scene],e=geo.edges[s.edge],ease=p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2,pt=e.el.getPointAtLength(e.len*ease),b=q('#baton');
+  e.el.classList.add('lit');e.el.setAttribute('stroke-dasharray',e.len);e.el.setAttribute('stroke-dashoffset',e.len*(1-ease));
+  b.setAttribute('transform','translate('+pt.x.toFixed(1)+' '+pt.y.toFixed(1)+')');
+ }
+ function startHand(){
+  const s=RELAY_SCENES[scene],c=s.fail?'var(--c-fail)':rootColor(s.who),b=q('#baton'),w=s.carry.length*12+18;
+  phase='hand';t=0;stage.dataset.phase=phase;b.querySelector('circle').setAttribute('fill',c);const rc=b.querySelector('rect');rc.setAttribute('fill',c);rc.setAttribute('width',w);rc.setAttribute('x',-w/2);b.querySelector('text').textContent=s.carry;b.classList.add('show');q('#beam').setAttribute('d','');drawHand(0);
+ }
+ function go(i){scene=i;phase='work';t=0;paint();}
+ function tick(now){
+  raf=0;if(!canRun())return;const dt=Math.min(now-last,100);last=now;t+=dt;const s=RELAY_SCENES[scene];
+  if(phase==='work'&&t>=s.dur){if(s.edge)startHand();else go(0);}
+  else if(phase==='hand'){const p=Math.min(t/HAND,1);drawHand(p);if(p===1)go(scene+1);}
+  raf=requestAnimationFrame(tick);
+ }
+ function updateRun(){status();if(canRun()&&!raf){last=performance.now();raf=requestAnimationFrame(tick);}else if(!canRun()&&raf){cancelAnimationFrame(raf);raf=0;}}
+ function settle(){if(phase==='hand')go(scene+1);}
+ function renderFocus(){
+  const box=home.querySelector('#inspect'),cap=home.querySelector('#cap');stage.toggleAttribute('data-focus',!!focus);
+  if(!focus){box.hidden=true;box.innerHTML='';cap.style.display='';return;}
+  const x=relayRole(focus);box.style.setProperty('--ac',rootColor(focus));box.innerHTML='<div><h3>'+esc(x.role)+' · '+esc(x.full)+'</h3>'+(x.model?'<p class="model-line">모델: '+esc(x.model)+'</p>':'')+'<p>'+esc(x.desc)+'</p><div class="io"><span>받는 것: '+esc(x.from)+'</span><i>→</i><span>넘기는 것: '+esc(x.to)+'</span></div></div><div class="inspect-actions">'+goButton(x.page,x.cta)+btn('닫기','stage-focus-close')+'</div>';
+  box.hidden=false;cap.style.display='none';
+ }
+ function mount(){
+  home=$('#home');stage=$('#stage');focus=null;phase='work';t=0;onScreen=true;const h=heldScene();if(h>=0)scene=h;
+  layout();paint();
+  ro=new ResizeObserver(()=>{if(!stage)return;const w=stage.getBoundingClientRect().width;if(geo&&Math.abs(w-geo.w)<1&&Math.abs(stage.getBoundingClientRect().height-geo.h)<1)return;settle();layout();paint();});ro.observe(stage);
+  io=new IntersectionObserver(es=>{onScreen=es[es.length-1].isIntersecting;updateRun();});io.observe(stage);
+  home.setAttribute('data-entering','');setTimeout(()=>{if(home)home.removeAttribute('data-entering');},1000);
+  updateRun();
+ }
+ function unmount(){if(raf)cancelAnimationFrame(raf);raf=0;if(ro)ro.disconnect();if(io)io.disconnect();ro=io=null;home=stage=geo=null;}
+ document.addEventListener('visibilitychange',updateRun);
+ mq.addEventListener('change',()=>{if(!home)return;userMotion=null;if(!wantsMotion())settle();updateRun();paint();});
+ return {
+  sync(){unmount();if(state.page==='collab')mount();},
+  reset(){scene=0;phase='work';t=0;},
+  toggleMotion(){if(!home)return;const next=!wantsMotion();userMotion=next;if(!next)settle();updateRun();},
+  restart(){if(!home)return;cue=true;go(0);updateRun();},
+  jump(i){if(!home)return;const n=RELAY_SCENES.findIndex(s=>s.step===i);if(n<0)return;cue=true;go(n);updateRun();},
+  focus(r){if(!home)return;focus=focus===r?null:r;paint();renderFocus();},
+  clearFocus(returnTo){if(!home||!focus)return;const r=focus;focus=null;paint();renderFocus();if(returnTo){const el=stage.querySelector('[data-role="'+r+'"]');if(el)el.focus();}},
+  refreshList(){const l=$('#t-list');if(l)l.innerHTML=taskList();document.querySelectorAll('.home .tabs button').forEach(b=>{const on=b.dataset.filter===state.filter;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));});}
+ };
+})();
+function message(name,text,kind='',m={}){const tool=m.tool||Object.keys(TOOLS).find(k=>TOOLS[k].name===name);const av=tool?'<div class="avatar">'+toolMark(tool)+'</div>':name==='나'?'<div class="avatar me">나</div>':'<div class="avatar sys">·</div>';return '<article class="message '+kind+'">'+av+'<div><header>'+esc(name)+(m.role?'<small>'+esc(m.role)+(m.model?' · '+esc(m.model):'')+'</small>':'')+'</header><p>'+esc(text)+'</p></div></article>';}
+function agentCard(r){const a=state.roles[r],t=TOOLS[a.tool],i=ROLE_KEYS.indexOf(r),c=ROLE_KEYS.indexOf(state.curRole),blocked=state.blocked&&state.blocked.role===r;const run={running:'작업 진행 중',paused:'일시정지',stopped:'중단됨'}[state.run];const st=blocked?'한도 소진 · 선택 대기':state.applied||i<c?'완료':i===c?run:'예정';return '<div class="agent'+(blocked?' blocked':i>c&&!state.applied?' later':'')+'" data-agent="'+r+'" style="--ac:var(--c-'+r+')"><div class="agent-head"><span>'+ROLE_META[r].label+'</span>'+toolMark(a.tool)+'</div><div><b>'+esc(t.full)+'</b><span class="a-model">'+esc(modelName(a))+'</span><span class="a-state">'+st+'</span></div></div>';}
+function workspace(){const b=state.blocked,status=b?'한도 소진 · 선택 대기':{running:'진행 중',paused:'일시정지',stopped:'중단됨'}[state.run],live=state.run==='running'&&!b,cur=ROLE_KEYS.indexOf(state.curRole);
+ let body='<div class="workspace-top"><div><div class="row">'+tag(state.machine,'gray')+tag(state.mode,'purple')+'</div><h2 class="workspace-title" style="margin-top:9px">'+esc(state.title)+'</h2></div><div class="row">'+tag(status,live?'':'amber')+btn(state.run==='running'?'일시정지':'다시 시작','pause','',state.run==='stopped'||b?'disabled':'')+btn('중단','stop','danger',state.run==='stopped'?'disabled':'')+'</div></div>';
+ if(b)body+='<section class="limit-alert" role="alert"><div><strong>'+ROLE_META[b.role].label+' 담당 '+esc(TOOLS[state.roles[b.role].tool].name)+' · 사용 한도 소진 예시</strong><p>진행을 멈췄습니다. 목표·완료 단계·대화는 그대로입니다. 이어가려면 AI 도구와 모델을 고르세요.</p></div>'+btn('담당 교체 선택','limit-open','primary')+'</section>';
+ body+='<div class="steps">'+['목표','계획','구현','테스트','검수','결과 확인'].map((s,i)=>'<span class="step '+(i===cur+1?(b?'blocked':'current'):'')+'">'+(i+1)+'. '+s+'</span>').join('')+'</div><div class="agents">'+ROLE_KEYS.map(agentCard).join('')+'</div>';
+ if(!b&&state.run==='running'&&!state.applied)body+='<div class="limit-demo">'+tag('데모','amber')+'<label>멈출 단계<select id="limit-role" aria-label="사용 한도가 소진될 단계">'+ROLE_KEYS.slice(cur).map(r=>'<option value="'+r+'">'+ROLE_META[r].label+' · '+esc(TOOLS[state.roles[r].tool].name)+'</option>').join('')+'</select></label>'+btn('사용 한도 소진 예시','limit-trigger')+'</div>';
+ if(state.handoffs.length)body+='<section class="handoff-log"><h3>담당 교체 기록 · 예시</h3><ul>'+state.handoffs.map(h=>'<li><b>'+ROLE_META[h.role].label+'</b>'+toolMark(h.from.tool)+esc(assignLabel(h.from))+' → '+toolMark(h.to.tool)+esc(assignLabel(h.to))+'</li>').join('')+'</ul></section>';
+ if(!state.approved)body+='<div class="approval"><strong style="font-size:14px">확인 필요 · 테스트 명령 실행</strong><p>작업본에서 npm test를 실행하려고 합니다. 이 버튼은 승인 흐름만 보여주는 예시입니다.</p><div class="row">'+btn('이번 실행 허용','approve','primary',!live?'disabled':'')+btn('거절','deny','',!live?'disabled':'')+'</div></div>';
+ const log=ROLE_KEYS.map(r=>'[예시] '+ROLE_META[r].label+': '+assignLabel(state.roles[r])).join('\n')+state.handoffs.map(h=>'\n[예시] 담당 교체 '+ROLE_META[h.role].label+': '+assignLabel(h.from)+' -> '+assignLabel(h.to)).join('');
+ body+='<section class="card"><div class="row between"><h3>작업 대화</h3><span class="muted" style="font-size:11px">예시 대화 · 메시지는 이 화면에서만 사용</span></div><div class="conversation" id="conversation">'+message('나',state.goal,'you')+state.messages.map(m=>message(m.name,m.text,m.name==='나'?'you':m.name==='시스템'?'sys':'',m)).join('')+'</div><form class="composer" id="chat-form"><textarea aria-label="AI에게 보낼 메시지" name="message" placeholder="담당 AI에게 추가 요청을 적어보세요." required maxlength="1000" '+(!live?'disabled':'')+'></textarea>'+btn('메시지 보내기','send','primary',!live?'disabled':'')+'</form><details class="info"><summary>상세 실행 로그 · 터미널 예시</summary><pre class="terminal">[예시] machine: '+esc(state.machine)+'\n[예시] workspace: login-ui / isolated copy\n'+esc(log)+'\n[예시] 테스트와 종료 상태를 이곳에서 확인합니다.\n\n실제 명령 입력과 실행은 연결되어 있지 않습니다.</pre></details></section><div class="row between" style="margin-top:18px"><span class="muted" style="font-size:12px">4단계에서는 검증 후 결과 검토로 이동합니다.</span>'+goButton('review','결과 검토 미리보기')+'</div>';
+ return heading('WORKSPACE / 02','협업 작업실','AI별 작업을 확인하고, 필요한 순간에 지시하거나 승인합니다.')+screen(body,'workspace');}
+function review(){const verdict=state.applied?'반영 완료 · 예시':state.verified?'검증 통과 · 예시':'검증 전',b=state.blocked,rv=state.roles.review;let body=(b?'<section class="limit-alert review-alert" role="alert"><div><strong>'+ROLE_META[b.role].label+' 단계가 담당 선택을 기다립니다</strong><p>담당을 교체한 뒤 다시 검증해야 반영할 수 있습니다.</p></div>'+btn('담당 교체 선택','limit-open','primary')+'</section>':'')+'<section class="card"><div class="row between"><h2 style="font-size:20px">로그인 화면 변경</h2>'+tag(verdict,state.verified?'':'amber')+'</div><p class="muted" style="font-size:13px;margin-top:7px">샘플 작업본 · 변경 파일 2개 · +18 / −3</p><div class="diff"><header>src/LoginForm.tsx <span style="float:right;color:var(--green)">변경 예시</span></header><pre>  function LoginForm() {\n<span class="remove">−   return &lt;input placeholder="Email" /&gt;;</span><span class="add">+   return (</span><span class="add">+     &lt;form onSubmit={handleSubmit}&gt;</span><span class="add">+       &lt;label htmlFor="email"&gt;이메일&lt;/label&gt;</span><span class="add">+       &lt;input id="email" type="email" required /&gt;</span><span class="add">+       &lt;p role="alert"&gt;{error}&lt;/p&gt;</span><span class="add">+     &lt;/form&gt;</span><span class="add">+   );</span>  }</pre></div><div class="row between"><h3>검증 결과</h3>'+btn(state.verified?'검증 예시 다시 실행':'검증 예시 실행','verify','',state.applied||b?'disabled':'')+'</div>'+['빌드와 테스트 · 프로그램 실행 결과','독립 검수 · '+esc(assignLabel(rv)),'검증한 코드와 현재 코드 일치'].map(x=>'<div class="test-line"><span>'+x+'</span>'+tag(state.verified?'통과 · 샘플':'미확인',state.verified?'':'gray')+'</div>').join('')+'<div class="criterion"><span class="label">반영 기준</span>세 항목을 모두 통과한 뒤 사용자가 확인한다. 실패하거나 확인되지 않은 항목이 있으면 반영하지 않는다.</div><div class="form-actions">'+btn('수정 요청','revision','',state.applied||b?'disabled':'')+btn(state.applied?'반영 완료 · 예시':'변경 반영','apply','primary',!state.verified||state.applied||b?'disabled':'')+'</div></section>';
+ return heading('REVIEW / 03','결과 검토','바뀐 코드와 검증 결과를 확인하고, 반영 여부를 결정합니다.')+screen(body,'review');}
+function settingRow(title,desc,right){return '<div class="settings-item"><div><h3>'+title+'</h3><p>'+desc+'</p></div>'+right+'</div>';}
+function defaultsPanel(){const roles=state.defaultsDraft||state.defaults,dirty=!!state.defaultsDraft,note={factory:'처음 설정을 사용 중입니다.',saved:'이 브라우저에 저장된 기본값입니다.',corrupt:'저장값을 읽지 못해 처음 설정을 표시합니다. 저장하면 새 값으로 덮어씁니다.',unavailable:'이 브라우저에서 저장을 쓸 수 없어, 페이지를 닫으면 사라집니다.'}[state.storeStatus];
+ return '<div class="row between"><h3>역할별 기본 담당</h3><span id="defaults-flag" class="tag '+(dirty?'amber':'gray')+'">'+(dirty?'저장 안 됨':'저장된 기본값과 같음')+'</span></div><p class="settings-lede">새 협업을 시작할 때 채워집니다. 저장해도 진행 중인 협업의 담당은 바뀌지 않습니다.</p><form id="defaults-form" class="role-form" data-kind="defaults"><div class="role-ed">'+ROLE_KEYS.map(r=>roleRow(r,roles[r])).join('')+'</div><div class="form-actions-split"><span class="muted" id="store-note" style="font-size:12px">'+note+'</span><div>'+btn('처음 설정으로','defaults-reset')+'<button type="submit" class="primary"'+(dirty?'':' disabled')+'>기본값 저장</button></div></div></form><div class="notice" style="margin-top:14px">도구·모델 이름만 이 브라우저에 저장합니다. 키나 비밀번호는 저장하지 않으며 입력하지 마세요. “예시” 모델은 계정에서 확인한 목록이 아니며, 실제 구현에서 연결된 도구가 제공하는 목록으로 바꿉니다.</div>';}
+function settings(){let content='';if(state.settings==='roles')content=defaultsPanel();else if(state.settings==='machines'){content='<div class="row between"><h3>연결된 컴퓨터</h3>'+btn('＋ 원격 추가 예시','remote-new')+'</div>'+settingRow('Main','현재 컴퓨터 · 별칭 입력 없음',tag('사용 가능 · 예시'))+settingRow('Remote / home-macStudio','기록 수집 연결 · 작업 실행은 별도 허용',tag('연결됨 · 예시'))+settingRow('이 원격에서 작업 실행 허용','새 실행 요청에 적용한다. 해제 시 기존 작업은 별도로 확인한다.','<button class="switch" type="button" role="switch" aria-label="원격 작업 실행 허용" aria-checked="'+state.remoteAllowed+'" data-action="remote-toggle"></button>')+state.remotes.map(n=>settingRow('Remote / '+esc(n),'별칭만 추가한 샘플 · 연결 점검 전',tag('미연결','amber'))).join('')+'<div class="intro-card"><div><strong>원격 연결은 3단계입니다.</strong><br>Herdr·SSH 연결과 필요 시 Tailscale을 확인합니다. 원격 Mac의 폴더를 직접 선택하며, Main의 파일이 자동으로 복사되지는 않습니다.</div></div>';}
+ else if(state.settings==='models'){content='<h3>AI 도구 연결</h3>'+settingRow('Claude Code','2단계 · 공식 로그인 상태와 실행 가능 여부 확인',tag('연결 예시'))+settingRow('Codex','2단계 · 대화·승인·중단·재개 연동',tag('연결 예시'))+settingRow('Ollama','5단계 · 로컬 모델 · 지금은 역할 배정 미리보기만, 실제 실행은 요약과 검토부터 추가',tag('추후 지원','gray'))+'<div class="intro-card"><div><strong>계정 비밀번호를 이 앱에 입력하지 않습니다.</strong><br>각 도구의 공식 인증 흐름을 사용합니다. Claude·Codex의 클라우드 모델에 전달한 내용은 모델 제공사로 전송됩니다.</div></div>';}
+ else{content='<h3>기본 보호 설정 · 설계안</h3>'+settingRow('이 컴퓨터에서만 웹 화면 접속','127.0.0.1에만 제공',tag('기본 적용'))+settingRow('브라우저 인증과 요청 출처 검사','인증되지 않은 제어 요청 차단',tag('기본 적용'))+settingRow('프로젝트별 작업본 사용','원본 반영 전 차이 확인 · OS 접근 격리와는 별개',tag('기본 적용'))+settingRow('결과 반영 전 사용자 확인','검증과 검수 통과 후 승인',tag('기본 적용'))+settingRow('실행 권한 제한','파일·명령 권한 확인 · 강한 격리가 필요하면 별도 실행 환경',tag('별도 설계','amber'))+'<div class="notice" style="margin-top:15px">로컬 실행만으로 모든 위험이 사라지지는 않습니다. 실제 구현 후 인증·권한·격리 동작을 검증해야 합니다.</div>';}
+ return heading('SETTINGS / 05','설정','컴퓨터와 AI 도구를 연결하고, 실행 권한을 정합니다.')+screen('<div class="tabs" style="margin-bottom:20px" role="group" aria-label="설정 분류">'+[['roles','역할 기본값'],['machines','컴퓨터'],['models','AI 도구'],['security','보안']].map(x=>btn(x[1],'settings-tab',state.settings===x[0]?'active':'','data-tab="'+x[0]+'" aria-pressed="'+(state.settings===x[0])+'"')).join('')+'</div><section class="card">'+content+'</section>','settings');}
+function render(){document.title='AI 개발 작업실 · '+navItems.find(x=>x[0]===state.page)[1];$('#nav').innerHTML=navItems.map(x=>(x[0]==='roadmap'?'<div class="nav-label plan-label">기획안 보기</div>':'')+'<a href="#'+x[0]+'" '+(state.page===x[0]?'class="active" aria-current="page"':'')+'>'+icon(x[0])+'<span>'+x[1]+'</span><span class="num">'+x[2]+'</span></a>').join('');$('#context').textContent=['roadmap','map'].includes(state.page)?'개발 기획':'AI 개발 작업실';$('#crumb').textContent=navItems.find(x=>x[0]===state.page)[1];document.querySelector('.app').classList.toggle('is-home',state.page==='collab');$('#main').innerHTML=({roadmap,map:mapPage,kanban,collab,workspace,review,settings}[state.page])();HomeStage.sync();syncComposer();}
+function navigate(page){if(!navItems.some(x=>x[0]===page))page='collab';if(location.hash==='#'+page){state.page=page;render();window.scrollTo(0,0);}else location.hash=page;}
+window.addEventListener('hashchange',()=>{state.page=navItems.some(x=>x[0]===location.hash.slice(1))?location.hash.slice(1):'collab';render();window.scrollTo(0,0);$('#main').setAttribute('tabindex','-1');$('#main').focus({preventScroll:true});});
+let toastTimer;function toast(text){clearTimeout(toastTimer);$('#toast').textContent=text;$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,4200);}
+function modal(title,description,body,actions,wide=false){$('#modal').classList.toggle('wide',wide);$('#modal').innerHTML='<div class="row between"><h2 id="modal-title">'+title+'</h2>'+btn('×','close','quiet','aria-label="닫기"')+'</div><p>'+description+'</p>'+body+actions;$('#modal').showModal();}
+function close(){if($('#modal').open)$('#modal').close();}
+function newTask(prefill=''){const goal=String(prefill).trim();modal('새 협업 만들기','목표와 역할별 담당을 정합니다. 실제 작업은 실행되지 않습니다.','<form id="new-task" class="role-form" data-kind="task"><div class="form-grid two"><label class="span">작업 이름<input name="title" value="'+esc(goal?goal.replace(/\s+/g,' ').slice(0,80):'로그인 화면 만들기')+'" required maxlength="80"></label><label class="span">목표<textarea aria-label="목표" name="goal" required maxlength="1000">'+esc(goal||'이메일 로그인 화면을 만들고 입력 오류를 표시해주세요.')+'</textarea></label><label>프로젝트<select aria-label="프로젝트" name="project"><option>sample-app · 샘플 프로젝트</option></select></label><label>실행 컴퓨터<select aria-label="실행 컴퓨터" name="machine"><option>Main</option><option>Remote / home-macStudio</option></select><small class="muted">원격 선택은 3단계 미리보기</small></label><label>진행 방식<select aria-label="진행 방식" name="mode"><option>직접 지휘</option><option>자동 진행 · 4단계 예시</option></select></label></div><div class="sub-row"><h3 class="sub-h">역할별 담당</h3><div class="row"><small id="task-role-sum"></small>'+btn('기본값으로 되돌리기','task-roles-reset')+'</div></div><div class="role-ed" id="task-roles">'+ROLE_KEYS.map(r=>roleRow(r,state.defaults[r])).join('')+'</div><div class="form-actions">'+btn('취소','close')+'<button type="submit" class="primary">작업실 미리보기 →</button></div></form>','',true);refreshRoleForm($('#new-task'));}
+function sendMessage(){const form=$('#chat-form');if(!form||state.run!=='running'||!form.reportValidity())return;const text=form.elements.message.value.trim();if(!text)return;state.messages.push({name:'나',text},agentMessage(state.curRole,'[데모 응답] 요청이 작업 대화에 추가되었습니다. 실제 구현에서는 이 메시지가 담당 AI에게 전달됩니다.'));render();$('#conversation').scrollTop=$('#conversation').scrollHeight;}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled)return;const a=b.dataset.action;
+ if(a==='go')navigate(b.dataset.page);
+ else if(a==='phase'){state.phase=Number(b.dataset.phase);render();}
+ else if(a==='phase-link'){state.phase=Number(b.dataset.phase);navigate('roadmap');}
+ else if(a==='print')window.print();
+ else if(a==='new'){const g=$('#home-goal');newTask(g?g.value:'');}
+ else if(a==='prompt-chip'){const g=$('#home-goal');g.value=b.dataset.goal;homeDraft=g.value;resizePrompt();g.focus();}
+ else if(a==='stage-motion')HomeStage.toggleMotion();
+ else if(a==='stage-restart')HomeStage.restart();
+ else if(a==='stage-step')HomeStage.jump(Number(b.dataset.step));
+ else if(a==='stage-focus')HomeStage.focus(b.dataset.role);
+ else if(a==='stage-focus-close')HomeStage.clearFocus(true);
+ else if(a==='defaults-reset'){state.defaults=cloneRoles(FACTORY_ROLES);state.defaultsDraft=null;const ok=clearDefaults();render();toast(ok?'처음 설정으로 되돌렸습니다. 진행 중인 협업은 그대로입니다.':'저장값을 지우지 못했습니다. 이번 화면에만 적용합니다.');}
+ else if(a==='task-roles-reset'){const f=$('#new-task');$('#task-roles').innerHTML=ROLE_KEYS.map(r=>roleRow(r,state.defaults[r])).join('');refreshRoleForm(f);}
+ else if(a==='limit-trigger'){const role=$('#limit-role').value;state.curRole=role;state.blocked={role};state.verified=false;state.messages.push({name:'시스템',text:'[사용 한도 소진 예시] '+ROLE_META[role].label+' 담당 '+assignLabel(state.roles[role])+'에서 진행을 멈췄습니다. 실제 사용량을 확인한 것이 아닙니다.'});render();toast('사용 한도 소진 예시입니다. 담당을 고르기 전까지 멈춰 있습니다.');}
+ else if(a==='limit-open')limitDialog();
+ else if(a==='limit-cancel'){close();toast('담당을 고르기 전까지 멈춰 있습니다.');}
+ else if(a==='close')close();
+ else if(a==='filter'){state.filter=b.dataset.filter;HomeStage.refreshList();}
+ else if(a==='settings-tab'){state.settings=b.dataset.tab;render();}
+ else if(a==='pause'){state.run=state.run==='running'?'paused':'running';render();toast(state.run==='paused'?'예시 작업을 일시정지했습니다.':'예시 작업을 다시 시작했습니다.');}
+ else if(a==='stop')modal('작업을 중단할까요?','실제 제품에서는 작업이 만든 프로세스까지 확인하고 중단합니다.','<div class="criterion">작업 이력과 변경 내용은 남깁니다. 연결이 끊긴 원격은 중단 확인 전까지 “중단 확인 중”으로 표시합니다.</div>','<div class="form-actions">'+btn('계속 작업','close')+btn('중단 예시 확인','stop-confirm','danger')+'</div>');
+ else if(a==='stop-confirm'){close();state.blocked=null;state.run='stopped';state.messages.push({name:'시스템',text:'[예시] 작업이 중단되었습니다. 실제 프로세스를 종료한 것은 아닙니다.'});render();toast('예시 작업을 중단했습니다.');}
+ else if(a==='approve'||a==='deny'){state.approved=true;state.messages.push({name:'나',text:a==='approve'?'[예시] 테스트 명령 실행을 승인했습니다.':'[예시] 테스트 명령 실행을 거절했습니다. 다른 방법을 제안해주세요.'});render();toast('승인 흐름 예시입니다. 명령은 실행되지 않았습니다.');}
+ else if(a==='send')sendMessage();
+ else if(a==='verify'){state.verified=true;render();toast('검증 통과 상태의 예시입니다. 실제 테스트는 실행하지 않습니다.');}
+ else if(a==='apply'&&state.verified&&!state.applied)modal('변경 반영 확인','검증한 변경 내용을 원본에 반영하는 단계입니다.','<div class="criterion">샘플 파일 2개 · 테스트·검수 통과 상태<br><small class="muted">이 기획안에서는 실제 파일을 바꾸지 않습니다.</small></div>','<div class="form-actions">'+btn('취소','close')+btn('반영 완료 예시 보기','apply-confirm','primary')+'</div>');
+ else if(a==='apply-confirm'&&state.verified&&!state.blocked){close();state.applied=true;render();toast('반영 완료 화면 예시입니다. 실제 파일은 변경하지 않았습니다.');}
+ else if(a==='revision'){state.verified=false;state.messages.push({name:'나',text:'[검토 요청 예시] 오류 메시지를 더 명확하게 바꿔주세요. 변경 후 다시 검증해주세요.'});state.run='running';navigate('workspace');toast('수정 요청을 예시 대화에 추가했습니다.');}
+ else if(a==='history')modal(esc(b.dataset.title),'기존 칸반의 수집 이력 화면을 설명하는 샘플입니다.','<div style="margin-top:20px">'+message('나','작업 내용을 확인하고 개선해주세요.','you')+message('Codex','[샘플 기록] 변경 사항과 확인 결과를 정리했습니다.')+'</div><div class="notice">실제 구현에서는 기존 카드의 대화 이력·검색·Obsidian 연결을 그대로 사용합니다.</div>','<div class="form-actions">'+btn('닫기','close','primary')+'</div>');
+ else if(a==='remote-toggle'){state.remoteAllowed=!state.remoteAllowed;render();toast('권한 설정 화면 예시입니다. 실제 원격 권한은 변경되지 않았습니다.');}
+ else if(a==='remote-new')modal('원격 컴퓨터 추가','Main의 별칭은 묻지 않고, 원격 Mac의 별칭만 지정합니다.','<form id="remote-form"><div class="form-grid"><label>원격 별칭<input name="alias" placeholder="예: home-macStudio" required maxlength="40" pattern="[A-Za-z0-9_\\-]+" title="영문·숫자·하이픈·밑줄을 사용하세요."></label></div><div class="notice">실제 연결에서는 Herdr·SSH 연결을 확인하고 실행 권한을 별도로 설정합니다. 여기서는 별칭만 목록에 표시합니다.</div><div class="form-actions">'+btn('취소','close')+'<button class="primary" type="submit">목록에 예시 추가</button></div></form>','');
+});
+document.addEventListener('change',e=>{const row=e.target.closest&&e.target.closest('.role-row');if(!row)return;syncRoleRow(row,e.target.dataset.rf);refreshRoleForm(row.closest('.role-form'));});
+document.addEventListener('input',e=>{if(e.target.id==='home-goal'){homeDraft=e.target.value;resizePrompt();}if(e.target.dataset&&e.target.dataset.rf==='custom'){const row=e.target.closest('.role-row');syncRoleRow(row,'custom');refreshRoleForm(row.closest('.role-form'));}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229&&(e.target.id==='home-goal'||e.target.matches('#chat-form textarea'))){e.preventDefault();if(e.target.value.trim())e.target.form.requestSubmit();return;}if(e.key==='Escape'&&state.page==='collab'&&!$('#modal').open)HomeStage.clearFocus(true);});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='home-prompt')newTask(new FormData(e.target).get('goal'));else if(e.target.id==='defaults-form'){if(!checkRoleForm(e.target))return;state.defaults=cloneRoles(readRoleForm(e.target));state.defaultsDraft=null;const ok=persistDefaults();render();toast(ok?'기본값을 이 브라우저에 저장했습니다. 진행 중인 협업은 그대로입니다.':'저장하지 못했습니다. 페이지를 닫기 전까지만 적용합니다.');}
+ else if(e.target.id==='limit-form'){if(!state.blocked||!checkRoleForm(e.target))return;const r=state.blocked.role,to=cloneAssign(readRoleForm(e.target)[r]),from=cloneAssign(state.roles[r]);if(sameAssign(from,to))return;const save=new FormData(e.target).get('saveDefault')==='on';state.roles[r]=to;state.handoffs.push({role:r,from,to});state.blocked=null;state.messages.push({name:'시스템',text:'[담당 교체 기록 · 예시] '+ROLE_META[r].label+': '+assignLabel(from)+' → '+assignLabel(to)+'. 목표·완료 단계·대화 기록을 유지합니다.'},agentMessage(r,'[데모 응답] 인수 요약을 확인했습니다. 실제로는 작업본 상태와 연결·권한을 확인한 뒤 이어갑니다.'));let saved=true;if(save){state.defaults[r]=cloneAssign(to);state.defaultsDraft=null;saved=persistDefaults();}close();render();toast(save?(saved?'담당을 교체하고 기본값에도 저장했습니다.':'담당은 교체했지만 기본값은 저장하지 못했습니다.'):'이 작업의 담당만 교체했습니다. 기본값은 그대로입니다.');}
+ else if(e.target.id==='new-task'){const d=new FormData(e.target);if(!String(d.get('title')).trim()||!String(d.get('goal')).trim()||!checkRoleForm(e.target))return;homeDraft='';state.roles=cloneRoles(readRoleForm(e.target));state.curRole='code';state.blocked=null;state.handoffs=[];state.title=String(d.get('title')).trim();state.goal=String(d.get('goal')).trim();state.machine=d.get('machine');state.mode=d.get('mode');state.run='running';state.approved=false;state.verified=false;state.applied=false;state.messages=seedMessages();HomeStage.reset();close();navigate('workspace');toast('새 협업 화면 예시입니다. 실제 AI는 실행되지 않았습니다.');}else if(e.target.id==='remote-form'){const alias=new FormData(e.target).get('alias');if(alias==='home-macStudio'||state.remotes.includes(alias)){toast('이미 표시된 별칭입니다. 다른 이름을 입력해주세요.');return;}state.remotes.push(alias);close();render();toast('미연결 샘플을 추가했습니다.');}else if(e.target.id==='chat-form')sendMessage();});
+{const d=loadDefaults();state.defaults=d.roles;state.storeStatus=d.status;state.roles=cloneRoles(FACTORY_ROLES);state.messages=seedMessages();}
+state.page=navItems.some(x=>x[0]===location.hash.slice(1))?location.hash.slice(1):'collab';render();
+</script>
+</body>
+</html>

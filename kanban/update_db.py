@@ -33,11 +33,24 @@ def backup(source, target):
         raise
 
 
+def collaboration_counts(path):
+    # Older backups predate the collaboration tables.
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=rw', uri=True)) as db:
+        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return {table: db.execute('SELECT COUNT(*) FROM ' + table).fetchone()[0] if table in tables else 0
+                for table in ('collaboration_tasks', 'collaboration_events', 'collaboration_defaults', 'workspace_runs', 'workspace_run_output', 'workspace_flows', 'workspace_remote_flows', 'execution_remote_events', 'execution_remote_grants')}
+
+
 def verify_and_protect(source, target):
     old_count, old_schema = inspect(target)
     new_count, new_schema = inspect(source)
     if new_count < old_count:
         raise ValueError(f'업데이트 후 카드 수가 줄었습니다: {old_count} → {new_count}')
+    old_collaboration = collaboration_counts(target)
+    new_collaboration = collaboration_counts(source)
+    for table, count in old_collaboration.items():
+        if new_collaboration[table] < count:
+            raise ValueError(f'업데이트 후 협업 데이터 수가 줄었습니다 ({table}): {count} → {new_collaboration[table]}')
     target = Path(target)
     if new_schema != old_schema:
         protected = target.with_name(target.name.replace('pre-update-', 'pre-schema-', 1))

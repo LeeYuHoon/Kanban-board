@@ -70,7 +70,7 @@ function passed(label) { checks.push(label); console.log('PASS ' + label); }
     const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     const row = name => page.locator('.obsidian-project').filter({has: page.locator('strong', {hasText: new RegExp('^' + name + '$')})});
-    await page.goto(url); await page.locator('.task').first().waitFor();
+    await page.goto(url + '/kanban'); await page.locator('.task').first().waitFor();
     await page.getByText('Obsidian 연동 꺼짐', {exact: true}).waitFor();
     assert(await page.locator('#obsidian-sync').isDisabled());
     assert(!fs.existsSync(path.join(vault, 'Kanban')) && !fs.existsSync(path.join(vault2, 'Kanban')));

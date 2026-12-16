@@ -1,7 +1,7 @@
 """Exercise the UI using real browser clicks through Orca, against an empty QA DB.
 
 Start the server with KANBAN_DB=.local/browser-qa.sqlite3 on port 4311 with --no-collect,
-open its Orca browser tab, then pass that tab's --page ID.
+open /kanban in its Orca browser tab, then pass that tab's --page ID.
 No actual model is called; completion fixtures are explicitly marked as QA.
 """
 import argparse

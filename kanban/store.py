@@ -89,6 +89,34 @@ class Store:
             db.execute('CREATE UNIQUE INDEX IF NOT EXISTS cards_source_key ON cards(source_key)')
             from .sync import migrate
             migrate(db)
+            from .collaboration import migrate as migrate_collaboration
+            migrate_collaboration(db)
+            from .executions import migrate as migrate_executions
+            migrate_executions(db)
+            from .workflows import migrate as migrate_workflows
+            migrate_workflows(db)
+            from .policies import migrate as migrate_policies
+            migrate_policies(db)
+            from .tool_registry import migrate as migrate_tools
+            migrate_tools(db)
+            from .task_routing import migrate as migrate_routing
+            migrate_routing(db)
+            from .discovery import migrate as migrate_discovery
+            migrate_discovery(db)
+            from .candidate_assessment import migrate as migrate_assessments
+            migrate_assessments(db)
+            from .tool_trials import migrate as migrate_trials
+            migrate_trials(db)
+            from .evaluations import migrate as migrate_evaluations
+            migrate_evaluations(db)
+            from .terminals import migrate as migrate_terminals
+            migrate_terminals(db)
+            from .task_graph import migrate as migrate_graphs
+            migrate_graphs(db)
+            from .project_manager import migrate as migrate_project_manager
+            migrate_project_manager(db)
+            from .research import migrate as migrate_research
+            migrate_research(db)
         os.chmod(self.path, 0o600)
 
     @contextmanager

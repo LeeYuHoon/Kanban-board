@@ -19,6 +19,10 @@ ENDPOINT = '/Library/Application Support/Kanban/remote'
 MAX_OUTPUT = 4 * 1024 * 1024
 
 
+class RemoteRejected(ValueError):
+    """The remote endpoint explicitly rejected a fully received RPC request."""
+
+
 class HcTransport:
     def __init__(self, executable=None):
         self.cancelled = threading.Event()
@@ -34,9 +38,12 @@ class HcTransport:
         output = {'out': bytearray(), 'err': bytearray()}
         deadline = time.monotonic() + timeout
         try:
-            proc.stdin.write(input_data)
-            proc.stdin.close()
             with selectors.DefaultSelector() as selector:
+                input_offset=0
+                if input_data:
+                    os.set_blocking(proc.stdin.fileno(),False)
+                    selector.register(proc.stdin,selectors.EVENT_WRITE,'input')
+                else:proc.stdin.close()
                 for stream, name in ((proc.stdout, 'out'), (proc.stderr, 'err')):
                     os.set_blocking(stream.fileno(), False)
                     selector.register(stream, selectors.EVENT_READ, name)
@@ -47,6 +54,11 @@ class HcTransport:
                     if remaining <= 0:
                         raise ValueError('Herdr 연결 시간이 초과되었습니다. 연결 복구 후 자동으로 다시 시도합니다.')
                     for key, _ in selector.select(min(remaining, 0.25)):
+                        if key.data=='input':
+                            try:input_offset+=os.write(key.fileobj.fileno(),input_data[input_offset:input_offset+16384])
+                            except BrokenPipeError:input_offset=len(input_data)
+                            if input_offset==len(input_data):selector.unregister(key.fileobj);key.fileobj.close()
+                            continue
                         chunk = os.read(key.fileobj.fileno(), 65536)
                         if not chunk:
                             selector.unregister(key.fileobj)
@@ -93,7 +105,7 @@ class HcTransport:
         script = "exec " + shlex.quote(ENDPOINT) + " <<'KANBAN_REQUEST'\n" + payload + "\nKANBAN_REQUEST\n"
         value = self._run(['exec', '-i', '--on', machine, '--', '/bin/sh'], script.encode())
         if not isinstance(value, dict) or not value.get('ok'):
-            raise ValueError(value.get('error', '원격 수집기 응답 오류') if isinstance(value, dict) else '원격 응답 오류')
+            raise RemoteRejected(value.get('error', '원격 수집기 응답 오류') if isinstance(value, dict) else '원격 응답 오류')
         result = value.get('data')
         if not isinstance(result, dict) or result.get('protocol') != PROTOCOL:
             raise ValueError('동기화 버전이 맞지 않습니다. 양쪽 Kanban을 업데이트하세요.')

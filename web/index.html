@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101614"><meta name="description" content="Claude Code와 Codex를 위한 독립 로컬 칸반 워크스페이스">
-  <title>Kanban · Agent workspace</title><link rel="icon" href="data:,">
+  <title>칸반 기록 · 나의 작업실</title><link rel="icon" href="/favicon.svg">
   <link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
 </head>
 <body>
   <aside>
-    <a class="brand" href="/" aria-label="Kanban 홈"><span class="brand-icon" aria-hidden="true">▥</span> kanban<span class="brand-tag">MAIN</span></a>
-    <div class="section-label">WORKSPACE</div>
+    <a class="brand" href="/" aria-label="나의 작업실 홈"><span class="brand-icon" aria-hidden="true">▥</span> 나의 작업실<span class="brand-tag">MAIN</span></a>
+    <nav class="workspace-nav" aria-label="메인 메뉴"><a href="/">◈ 나의 작업실 · 작업</a><a href="/#projects">▤ 프로젝트</a><a href="/kanban" aria-current="page">▥ 칸반 기록</a><a href="/#settings">☷ 설정</a></nav><div class="section-label">PROJECTS</div>
     <button id="all-projects" class="nav active"><span aria-hidden="true">▦</span> 전체 프로젝트 <span id="project-count" class="count">0</span></button>
     <div class="section-label project-heading">PROJECTS <button id="add-project" class="icon-button" aria-label="프로젝트 추가" title="프로젝트 추가">+</button></div>
     <nav id="projects" aria-label="프로젝트 목록"></nav>

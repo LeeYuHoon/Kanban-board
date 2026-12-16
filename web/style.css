@@ -362,3 +362,9 @@ mark { background: #5d5a1f; color: #fff7c2; border-radius: 3px; padding: 0 1px; 
   #open-remotes { grid-column: 1 / -1; grid-row: 5; margin: 0; }
   #open-remotes span { display: inline; }
 }
+
+/* Shared AI workspace navigation and home palette. */
+:root{--bg:#0c1310;--sidebar:#101a15;--panel:#131e17;--line:#2c3b31;--muted:#a0b0a4;--text:#edf3e9;--green:#d8f27e}
+.brand{font-size:23px;margin-bottom:22px}
+.workspace-nav{display:grid;gap:5px;margin-bottom:24px}.workspace-nav a{padding:10px 12px;border-radius:10px;color:var(--muted);text-decoration:none;font-size:13px}.workspace-nav a:hover{background:#1c2a21}.workspace-nav a[aria-current=page]{background:var(--green);color:#182215;font-weight:700}
+@media(max-width:760px){.workspace-nav{display:flex;margin:10px 0;gap:4px}.workspace-nav a{font-size:12px;padding:8px 10px}}

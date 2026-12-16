@@ -8,7 +8,7 @@ const assert=require('node:assert/strict');
  const errors=[]; page.on('pageerror',e=>errors.push(e.message));
  try {
   await page.setViewportSize({width:1440,height:1000});
-  await page.goto('http://127.0.0.1:4311');
+  await page.goto('http://127.0.0.1:4311/kanban');
   await page.locator('.todo .task').waitFor();
   await page.screenshot({path:'.local/visual-qa/board-desktop.png',fullPage:true});
   await page.locator('.todo .task').click();

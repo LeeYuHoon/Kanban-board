@@ -26,6 +26,9 @@ def serve_collector(data=None):
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         # The heartbeat stays fresh even when a very large source takes a long time.
+        from .remote_execution import Service
+        execution=Service(store,data)
+        execution.start()
         collector.start()
         print('Kanban 원격 수집기 시작 / ' + data['alias'], flush=True)
         try:
@@ -34,6 +37,7 @@ def serve_collector(data=None):
                 store.set_setting('collector_status', json.dumps(status, ensure_ascii=False))
                 stopping.wait(5)
         finally:
+            execution.stop()
             collector.stop()
             store.set_setting('collector_status', json.dumps(dict(collector.status(), active=False, heartbeat=stamp())))
 
@@ -41,13 +45,17 @@ def serve_collector(data=None):
 def main():
     try:
         data = check(mode='collector', required=True)
-        request = sys.stdin.buffer.read(8193)
-        if len(request) > 8192:
+        request = sys.stdin.buffer.read(262145)
+        if len(request) > 262144:
             raise ValueError('동기화 요청이 너무 큽니다.')
         request = json.loads(request)
         store = Store(data['db'])
         enable_export(store)
-        result = dispatch(store, data, request)
+        if isinstance(request,dict) and str(request.get('op','')).startswith('execution-'):
+            from .remote_execution import forward
+            result=forward(store,request)
+        else:
+            result = dispatch(store, data, request)
         response = {'ok': True, 'data': result}
     except (ValueError, OSError, KeyError, TypeError, sqlite3.Error) as exc:
         response = {'ok': False, 'error': str(exc)}

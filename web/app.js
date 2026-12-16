@@ -247,11 +247,10 @@ function groupSessions() {
 function boardOf(card) { return card.home_board_id || card.board_id; }
 function boardName(card) { const board = state.boards.find(board => board.id === boardOf(card)); return board ? projectName(board) : ''; }
 function visibleBoards() {
-  // Hide projects that only hold agent-launched sessions (e.g. worktrees) or were left empty
-  // when a session changed folders; projects the user registered stay visible even when empty.
+  // Explicitly registered projects (including AI collaboration) always stay visible.
+  // Hide auto-discovered projects that only hold child sessions or became empty.
   const shown = new Set(state.cards.filter(card => !card.root_id).map(boardOf));
-  const used = new Set(state.cards.map(card => card.board_id));
-  return state.boards.filter(board => shown.has(board.id) || (!used.has(board.id) && board.origin === 'manual'));
+  return state.boards.filter(board => board.origin === 'manual' || shown.has(board.id));
 }
 // ---------- Search (all prompts and answers, by text and/or period) ----------
 const search = {q: '', target: 'all', scope: 'project', period: 'all', from: '', to: '', view: 'cards', result: null, error: '', seq: 0};
