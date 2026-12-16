@@ -175,7 +175,11 @@ class Scheduler:
     def start(self):self.thread.start()
     def stop(self):self.stop_event.set();self.thread.join(timeout=10)
     def loop(self):
+        from .polling import guarded
         while not self.stop_event.is_set():
+            guarded('discovery',self.poll)
+            self.stop_event.wait(30)
+    def poll(self):
             with self.store.connect() as db:identifiers=[r[0] for r in db.execute('SELECT id FROM discovery_sources WHERE enabled=1 AND next_run<=? AND lease_until<=? LIMIT 4',(time.time(),time.time()))]
             for identifier in identifiers:
                 if self.stop_event.is_set():break
@@ -185,4 +189,3 @@ class Scheduler:
                         from .candidate_assessment import scheduled
                         scheduled(self.store,identifier)
                 except (ValueError,Conflict):pass
-            self.stop_event.wait(30)

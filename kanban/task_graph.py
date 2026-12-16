@@ -273,9 +273,8 @@ class Engine:
                     if capture(state['integration'])['digest']!=state['integration_digest']:raise ValueError('검증 중 통합 작업본이 변경되었습니다.')
                     if state['status']=='validating':
                         state.update(status='reviewing',integration_run=None,no_tests=no_tests(self.store,run['id']));self.save(state);return
-                    text=answers(self.store,run['id'],final_only=True).strip()
-                    if text.startswith('```'):text='\n'.join(text.splitlines()[1:-1])
-                    review=json.loads(text)
+                    from .parallel_reviews import extract
+                    review=extract(answers(self.store,run['id'],final_only=True))
                     if not isinstance(review,dict) or review.get('approved') is not True:raise ValueError('통합 독립 검수가 승인하지 않았습니다.')
                     state.update(status='awaiting_apply',review=review);self.save(state);return
                 for node in state['nodes']:
@@ -393,7 +392,11 @@ class Engine:
     def start_polling(self):self.thread.start()
     def stop(self):self.stopping.set();self.thread.join(timeout=5) if self.thread.is_alive() else None
     def loop(self):
+        from .polling import guarded
         while not self.stopping.is_set():
+            guarded('graph',self.poll)
+            self.stopping.wait(.5)
+    def poll(self):
             with self.store.connect() as db:rows=db.execute('SELECT id,document FROM task_graphs').fetchall()
             for row in rows:
                 if json.loads(row['document']).get('pending_remote_actions'):
@@ -407,4 +410,3 @@ class Engine:
                     try:self.tick(row['id'])
                     except Exception as exc:
                         state=detail(self.store,row['id']);state.update(status='paused',error=str(exc)[:500]);self.save(state)
-            self.stopping.wait(.5)

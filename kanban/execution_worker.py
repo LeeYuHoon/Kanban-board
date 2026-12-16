@@ -2,6 +2,7 @@
 import json
 import os
 import selectors
+import shutil
 import signal
 import subprocess
 import sys
@@ -62,6 +63,14 @@ def command(run):
     return args
 
 
+def discard(project, workspace):
+    """Remove a work copy that could not be completed, and its registration in the original repository."""
+    try:
+        runs.git(project, 'worktree', 'remove', '--force', '--force', str(workspace), timeout=60)
+    except (ValueError, OSError, subprocess.TimeoutExpired):
+        shutil.rmtree(workspace, ignore_errors=True)
+
+
 def prepare(store, run):
     project = Path(run['project'])
     parent = runs.detail(store,run['parent_run']) if run.get('parent_run') else None
@@ -82,7 +91,16 @@ def prepare(store, run):
         # Persist before creation so even a failed worktree remains discoverable.
         with store.connect() as db:
             db.execute('UPDATE workspace_runs SET workspace=?,base_commit=? WHERE id=?', (str(workspace), base, run['id']))
-        runs.git(project, 'worktree', 'add', '--detach', str(workspace), base, timeout=60)
+        try:
+            runs.git(project, 'worktree', 'add', '--detach', str(workspace), base, timeout=300)
+        except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+            # A half-made copy must not become the parent of a later run.
+            discard(project, workspace)
+            with store.connect() as db:
+                db.execute("UPDATE workspace_runs SET workspace='',base_commit=NULL WHERE id=?", (run['id'],))
+            if isinstance(exc, subprocess.TimeoutExpired):
+                raise ValueError('작업본을 5분 안에 만들지 못했습니다. 잠시 후 다시 시도하세요.') from None
+            raise
     # No project-local Codex config may silently enable external tools or change sandbox policy.
     if run['tool'] == 'codex':
         for parent in (workspace, *workspace.parents):
@@ -198,6 +216,9 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
         env.pop('CLAUDECODE', None)
         env.update(DISABLE_AUTOUPDATER='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
         env.pop('KANBAN_MCP_CONFIG',None)
+        from .dependencies import PROJECT
+        env.pop(PROJECT,None)
+        if run['tool'] == 'validator':env[PROJECT]=run['project']
         if run.get('mcp_config'):env['KANBAN_MCP_CONFIG']=run['mcp_config']
         proc = subprocess.Popen(command(run), cwd=workspace, env=env, stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)

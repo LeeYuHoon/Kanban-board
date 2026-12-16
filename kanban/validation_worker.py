@@ -36,11 +36,13 @@ def ran_nothing(output):
     return bool(NO_TESTS.search(output)) and not SOME_TESTS.search(output)
 
 
-def profile(workspace,temporary):
+def profile(workspace,temporary,folders=()):
+    """`folders` are the few places outside the work copy a tool is read from (see dependencies.py)."""
     workspace=str(Path(workspace).resolve());temporary=str(Path(temporary).resolve())
     expression='(version 1) (allow default) (deny network*) '
     expression+='(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders")) '
     expression+='(allow file-read-data (subpath '+json.dumps(workspace)+') (subpath '+json.dumps(temporary)+')) '
+    if folders:expression+='(allow file-read-data '+' '.join('(subpath '+json.dumps(folder)+')' for folder in folders)+') '
     expression+='(deny file-write*) (allow file-write* (subpath '+json.dumps(workspace)+') (subpath '+json.dumps(temporary)+')) '
     expression+='(allow file-write* (literal "/dev/null")) '
     expression+='(deny file-write* (literal '+json.dumps(str(Path(workspace)/'.git'))+'))'
@@ -52,6 +54,9 @@ def emit(value):print(json.dumps(value,ensure_ascii=False),flush=True)
 
 
 def main(argv):
+    if __package__:from . import dependencies
+    else:import dependencies
+    project=os.environ.pop(dependencies.PROJECT,None)
     args=arguments(json.loads(argv))
     if args[0]=='./gradlew':
         wrapper=Path.cwd()/'gradlew'
@@ -65,13 +70,14 @@ def main(argv):
             gradle_runtime.cleanup(container)
             raise SystemExit(128+signum)
         signal.signal(signal.SIGTERM,stop);signal.signal(signal.SIGINT,stop)
-    executable=shutil.which(args[0]);sandbox=shutil.which('sandbox-exec')
-    if executable=='/usr/bin/python3':executable=sys.executable
+    executable,folders=(None,[]) if container else dependencies.environment(args,project);sandbox=shutil.which('sandbox-exec')
     if not container and (not executable or not sandbox):raise ValueError('검증 도구 또는 macOS sandbox-exec를 찾지 못했습니다.')
-    with tempfile.TemporaryDirectory(prefix='kanban-check-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='kanban-check-') as temporary,dependencies.packages(None if container else project,Path.cwd()) as copied:
+        if copied:emit({'type':'item.completed','item':{'type':'command_output','text':'원본에 설치된 패키지를 검증용으로 복제했습니다: '+', '.join(copied)+'\n'}})
+        if project and executable and executable.startswith(str(Path(project))+os.sep):emit({'type':'item.completed','item':{'type':'command_output','text':'프로젝트의 가상환경으로 실행합니다: '+str(Path(executable).relative_to(project))+'\n'}})
         env=dict(os.environ,TMPDIR=temporary,PYTHONDONTWRITEBYTECODE='1',npm_config_cache=temporary,npm_config_userconfig='/dev/null',GRADLE_USER_HOME=str(Path(temporary)/'gradle'))
         env.pop('PYTHONPATH',None)
-        invocation=invocation if container else [sandbox,'-p',profile(Path.cwd(),temporary),executable,*args[1:]]
+        invocation=invocation if container else [sandbox,'-p',profile(Path.cwd(),temporary,folders),executable,*args[1:]]
         process=subprocess.Popen(invocation,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
         tail=bytearray();count=0;decoder=codecs.getincrementaldecoder("utf-8")("replace")
         while True:
@@ -93,6 +99,8 @@ def main(argv):
         output=tail.decode('utf-8','replace')
         if args[0] in ('gradle','./gradlew') and 'FileLockContentionHandler' in output and 'Operation not permitted' in output:
             error=dict(code='validation_environment',message='Gradle 내부 잠금 소켓이 현재 네트워크 차단 정책과 충돌합니다. 코드 수정으로 해결할 수 없습니다. 별도 격리 실행 환경을 준비하세요.')
+        reason=dependencies.missing(output,Path.cwd(),args) if code and not container else None
+        if reason:error=dict(code='validation_environment',message=reason)
         # unittest (3.12+) and pytest exit with 5 when there is no test. Nothing is broken then, so there
         # is nothing for the AI to fix; the caller must still not present it as a passed check.
         empty=code in (0,5) and count<=200000 and ran_nothing(output)

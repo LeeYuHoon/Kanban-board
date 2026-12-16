@@ -88,6 +88,18 @@ def output(store, run_id, after=0):
     return {'run': run, 'events': rows, 'cursor': rows[-1]['seq'] if rows else after, 'more': len(rows) == 100}
 
 
+def tail(store, run_id, limit=1500000):
+    """The end of a run's standard output, from a line start. `output` pages from the beginning."""
+    parts, size = [], 0
+    with store.connect() as db:
+        for row in db.execute("SELECT text FROM workspace_run_output WHERE run_id=? AND channel='stdout' ORDER BY seq DESC", (run_id,)):
+            parts.append(row['text'])
+            size += len(row['text'])
+            if size >= limit:
+                return ''.join(reversed(parts)).partition('\n')[2]
+    return ''.join(reversed(parts))
+
+
 def append(store, run_id, channel, text):
     # Chunk rather than truncate: all received output remains retrievable.
     with store.connect() as db:

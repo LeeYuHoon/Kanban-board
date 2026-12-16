@@ -36,7 +36,7 @@ const WorkspacePolicies = (() => {
    host.innerHTML='<h2>'+(task?'이 작업에 적용하는 규칙':'프로젝트 공통 규칙')+'</h2><p>프로젝트의 기존 지침(AGENTS.md·CLAUDE.md 등)을 가져와 검토한 공통 본문(commons.md)을 새 작업에 적용합니다. 원본 문서는 바꾸지 않고, 실행을 시작한 작업은 시작 당시의 버전을 유지합니다.</p>'+(task||board?'':'<label>프로젝트 <select id="policy-project">'+local.map(p=>'<option value="'+esc(p.id)+'" '+(p.id===selected?'selected':'')+'>'+esc(p.name)+(p.device_id?' · 원격':'')+'</option>').join('')+'</select></label>')+'<p role="status">규칙을 확인하고 있습니다…</p><div id="policy-current"></div><div id="policy-draft"></div>';
    if(!selected){message('등록된 Main 프로젝트가 없습니다. 프로젝트를 먼저 등록하세요.');return;}
    try{
-    const [pinned,{policy}]=await Promise.all([task?api('execution/task-policy?task='+task.id):Promise.resolve({policy:null}),api('execution/policies?board='+encodeURIComponent(boardId))]);if(!current())return;
+    const [pinned,{policy,pending_draft:waiting}]=await Promise.all([task?api('execution/task-policy?task='+task.id):Promise.resolve({policy:null}),api('execution/policies?board='+encodeURIComponent(boardId))]);if(!current())return;
     const active=pinned.policy||policy;
     const changed=!!(pinned.policy&&policy&&pinned.policy.sha256!==policy.sha256),newVersion=!!(pinned.policy&&policy&&pinned.policy.version!==policy.version);
     const version=p=>p?'v'+p.version+(p.version===0?' · 기본 제약만':''):'승인된 규칙 없음';
@@ -51,15 +51,25 @@ const WorkspacePolicies = (() => {
      host.querySelector('#policy-current').append(download);
     }
     message(pinned.policy?'실행을 시작할 때 고정한 규칙입니다. 모델마다 별도 본문을 만들지 않습니다.':'실제 저장된 규칙입니다. AI 실행은 이 화면에서 시작하지 않습니다.');
+    if(waiting&&!task){
+     const note=document.createElement('div');note.className='callout attention';note.innerHTML='<div><h3>승인하지 않은 규칙 초안이 있습니다</h3><p>승인하거나 버릴 때까지 이 프로젝트의 새 작업은 실행되지 않습니다. 버려도 원본 문서는 바뀌지 않습니다.</p><div class="actions"><button type="button" id="policy-discard">초안 버리기</button></div></div>';
+     host.querySelector('#policy-current').append(note);
+     note.querySelector('button').addEventListener('click',e=>discard(e.target,boardId));
+    }
     host.querySelector('#policy-refresh')?.addEventListener('click',show);
     host.querySelector('#policy-project')?.addEventListener('change',e=>{selected=e.target.value;show();});
     host.querySelector('#policy-import')?.addEventListener('click',async e=>{
      e.target.disabled=true;message('규칙 원본과 참조를 확인하고 있습니다…');
-     try{const draft=await api('execution/policy-preview','POST',{board_id:boardId});if(!current())return;renderDraft(draft);message('초안을 검토하고 충돌을 정리한 뒤 승인하세요.');}
+     try{const draft=await api('execution/policy-preview','POST',{board_id:boardId});if(!current())return;await show();if(!alive()||selected!==boardId)return;renderDraft(draft);message('초안을 검토하고 충돌을 정리한 뒤 승인하세요.');}
      catch(error){if(current())message(error.message);}finally{if(e.target.isConnected)e.target.disabled=false;}
     });
     if(task)await loadEvidence(current);
    }catch(error){if(current())message(error.message);}
+  }
+  async function discard(button,boardId){
+   button.disabled=true;
+   try{await api('execution/policy-discard','POST',{board_id:boardId});if(alive()){await show();message('초안을 버렸습니다. 새 작업을 실행할 수 있습니다.');}}
+   catch(error){if(alive()){message(error.message);button.disabled=false;}}
   }
   function renderDraft(draft){
    const blocked=draft.issues.some(i=>['missing','outside','cycle','symlink','limit','encoding'].includes(i.kind));

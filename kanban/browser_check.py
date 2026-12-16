@@ -203,10 +203,10 @@ def quoted(path):
     return '(subpath ' + json.dumps(str(Path(path).resolve())) + ')'
 
 
-def server_profile(copy, temporary, port):
+def server_profile(copy, temporary, port, folders=()):
     from .validation_worker import profile
     own = '(local ip "localhost:%d")' % port
-    return profile(copy, temporary) + ' (allow network-bind %s) (allow network-inbound %s)' % (own, own)
+    return profile(copy, temporary, folders) + ' (allow network-bind %s) (allow network-inbound %s)' % (own, own)
 
 
 def browser_profile(temporary, port):
@@ -225,7 +225,7 @@ class Server:
     """Serves the pages: our own read-only file server, or the project's command on a private copy."""
 
     def __init__(self, workspace, settings, temporary):
-        self.process = self.files = self.log = None
+        self.process = self.files = self.log = self.packages = None
         if not settings['command']:
             self.files = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Files, directory=str(workspace)))
             self.files.daemon_threads = True
@@ -245,15 +245,19 @@ class Server:
         copy = Path(temporary) / 'app'
         shutil.copytree(workspace, copy, symlinks=True, ignore=lambda _, names: [name for name in names if name == '.git'])
         args = [part.replace('{port}', str(self.port)) for part in settings['command']]
-        executable = shutil.which(args[0])
-        if executable == '/usr/bin/python3':
-            executable = sys.executable
+        from . import dependencies
+        project = os.environ.get(dependencies.PROJECT)
+        executable, folders = dependencies.environment(args, project)
         if not executable:
             raise Environment('서버 명령을 찾지 못했습니다: ' + args[0])
+        # The copy is thrown away after the check, and the packages with it.
+        self.packages = dependencies.packages(project, copy)
+        self.packages.__enter__()
+        self.copy = copy
         self.log = open(Path(temporary) / 'server.log', 'w+b')
         env = dict(PATH=os.environ.get('PATH', '/usr/bin:/bin'), HOME=str(temporary), TMPDIR=str(temporary), LANG='en_US.UTF-8',
                    PORT=str(self.port), HOST='127.0.0.1', PYTHONDONTWRITEBYTECODE='1', PYTHONUNBUFFERED='1')
-        self.process = subprocess.Popen(['/usr/bin/sandbox-exec', '-p', server_profile(copy, temporary, self.port), executable, *args[1:]],
+        self.process = subprocess.Popen(['/usr/bin/sandbox-exec', '-p', server_profile(copy, temporary, self.port, folders), executable, *args[1:]],
                                         cwd=copy, env=env, stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT)
 
     def output(self):
@@ -289,6 +293,8 @@ class Server:
         if self.process:
             end(self.process)
             self.log.close()
+        if self.packages:
+            self.packages.__exit__(None, None, None)
 
 
 def end(process):
@@ -569,6 +575,10 @@ def check(workspace, base, settings, out):
             server = Server(workspace, settings, temporary)
             stopped = server.ready()
             if stopped:
+                from .dependencies import missing
+                reason = missing(server.output(), workspace, settings['command'], server.copy)
+                if reason:
+                    raise Environment(reason)
                 report['pages'] = [dict(path=paths[0], viewport='desktop', width=1440, title='', problems=[stopped], notes=[], screenshot=None)]
             else:
                 browser = Chrome(temporary, server.port)

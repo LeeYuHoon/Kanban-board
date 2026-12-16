@@ -95,7 +95,8 @@ def patch_bytes(run):
     if run['mode']!='worktree' or not run['base_commit']:
         raise ValueError('별도 Git 작업본만 비교할 수 있습니다.')
     capture(root)  # rejects symlink escapes, oversized repos, submodules
-    args=['git','-C',str(root),'diff','--no-ext-diff','--no-textconv','--no-renames','--binary']
+    args=['git','-C',str(root),'diff','--no-ext-diff','--no-textconv','--no-renames','--binary',
+          '--no-color','--src-prefix=a/','--dst-prefix=b/']  # the user's own diff settings must not change the patch
     result=subprocess.run(args+[run['base_commit'],'--'],capture_output=True,timeout=15,check=True).stdout
     names=subprocess.run(['git','-C',str(root),'ls-files','-z','--others','--exclude-standard'],capture_output=True,timeout=15,check=True).stdout
     for name in names.split(b'\0'):

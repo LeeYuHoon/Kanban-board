@@ -96,7 +96,10 @@ class Service:
         self.server.shutdown();self.server.server_close();self.flows.stop();self.runner.stop();self.models.stop();self.path.unlink(missing_ok=True)
 
     def _guard(self):
-        while not self.stopping.wait(1):
+        from .polling import guarded
+        while not self.stopping.wait(1):guarded('execution guard',self._check_grant)
+
+    def _check_grant(self):
             with self.lock:
                 owner=json.loads(self.store.setting('collector_owner','{}'))
                 grant=json.loads(self.store.setting('execution_grant','{}'))
@@ -130,7 +133,8 @@ class Service:
                 for identifier in ids:self.flows.pause(identifier)
                 for run_id in list(self.runner.children):self.runner.stop_run(run_id)
                 self.store.set_setting('execution_grant','{}');return {'granted':False}
-            if op=='execution-policy-get':return {'policy':policies.current(self.store,request['board_id'])}
+            if op=='execution-policy-get':return {'policy':policies.current(self.store,request['board_id']),'pending_draft':policies.pending(self.store,request['board_id'])}
+            if op=='execution-policy-discard':return policies.discard(self.store,request['board_id'])
             if op=='execution-policy-preview':return policies.preview(self.store,request['board_id'])
             if op=='execution-policy-approve':return policies.approve(self.store,request['data'])
             if op=='execution-task-policy':return {'policy':policies.snapshot(self.store,request['task_id'])}
@@ -162,6 +166,8 @@ class Service:
             if op=='execution-flow-resume':return {'flow':self.flows.resume(request['id'],request['data'])}
             if op=='execution-flow-plan':return {'flow':self.flows.plan(request['id'],request['data'])}
             if op=='execution-flow-revise':return {'flow':self.flows.revise(request['id'],request['data'])}
+            if op=='execution-flow-settle':return {'flow':self.flows.settle(request['id'],request['data'])}
+            if op=='execution-flow-restore':return {'flow':self.flows.restore(request['id'],request['data'])}
             if op=='execution-flow-confirm':return {'flow':self.flows.confirm(request['id'],request['data'])}
             if op=='execution-flow-answers':return {'flow':self.flows.answer(request['id'],request['data'])}
             if op=='execution-run-diff':
@@ -288,6 +294,9 @@ class Gateway:
     def policy_current(self,board_id):
         device,remote_board=self.policy_target(board_id)
         return self._call(device,'execution-policy-get',board_id=remote_board)
+    def policy_discard(self,board_id):
+        device,remote_board=self.policy_target(board_id)
+        return self._call(device,'execution-policy-discard',board_id=remote_board)
     def policy_preview(self,board_id):
         device,remote_board=self.policy_target(board_id)
         return dict(self._call(device,'execution-policy-preview',board_id=remote_board),device_id=device)
@@ -356,14 +365,17 @@ class Gateway:
         return runs.detail(self.store,identifier)
 
     def _loop(self):
-        while not self.stopping.wait(2):
+        from .polling import guarded
+        while not self.stopping.wait(2):guarded('remote execution',self._poll_all)
+
+    def _poll_all(self):
             with self.store.connect() as db:flow_ids=[r['id'] for r in db.execute("SELECT id FROM workspace_remote_flows WHERE status NOT IN ('cancelled','applied','failed')")]
             for flow_id in flow_ids:
                 if self.stopping.is_set():return
                 try:
                     state=self.flow_detail(flow_id)
                     if state.get('status') not in ('cancelled','applied','failed'):self.poll_flow(flow_id)
-                except (ValueError,OSError) as exc:
+                except Exception as exc:  # one unreadable answer must not hold up the other flows and runs
                     with self.store.connect() as db:
                         row=db.execute('SELECT document FROM workspace_remote_flows WHERE id=?',(flow_id,)).fetchone()
                         if row:
@@ -373,7 +385,7 @@ class Gateway:
             for identifier in ids:
                 if self.stopping.is_set():return
                 try:self.poll(identifier)
-                except (ValueError,OSError) as exc:
+                except Exception as exc:
                     with self.store.connect() as db:db.execute('UPDATE workspace_runs SET error=? WHERE id=?',('연결 복구 대기: '+str(exc)[:600],identifier))
 
     def start_polling(self):self.thread.start()

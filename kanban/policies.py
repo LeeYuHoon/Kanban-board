@@ -54,6 +54,24 @@ def preview(store, board_id):
     return found
 
 
+def _waiting(db, board_id):
+    return (not db.execute('SELECT 1 FROM project_policies WHERE board_id=? LIMIT 1', (board_id,)).fetchone()
+            and db.execute('SELECT 1 FROM policy_drafts WHERE board_id=? LIMIT 1', (board_id,)).fetchone() is not None)
+
+
+def pending(store, board_id):
+    """True while an imported draft holds back new tasks: no rules are approved yet, and the user has not decided."""
+    with store.connect() as db:
+        return _waiting(db, board_id)
+
+
+def discard(store, board_id):
+    """The user decides not to use the imported draft. Approved versions and the source documents stay."""
+    with store.connect() as db:
+        db.execute('DELETE FROM policy_drafts WHERE board_id=?', (board_id,))
+    return {'policy': current(store, board_id), 'pending_draft': False}
+
+
 def approve(store, data):
     if set(data) != {'draft_id', 'body', 'acknowledged'} or data['acknowledged'] is not True:
         raise ValueError('초안과 충돌 검토 확인이 필요합니다.')
@@ -87,8 +105,8 @@ def pin(db, task_id, board_id):
     row = db.execute('SELECT document FROM task_policies WHERE task_id=?', (task_id,)).fetchone()
     if row: return json.loads(row[0])
     row = db.execute('SELECT document FROM project_policies WHERE board_id=? ORDER BY version DESC LIMIT 1', (board_id,)).fetchone()
-    if not row and db.execute('SELECT 1 FROM policy_drafts WHERE board_id=? LIMIT 1', (board_id,)).fetchone():
-        raise ValueError('가져온 공통 규칙 초안을 승인한 뒤 실행하세요.')
+    if _waiting(db, board_id):
+        raise ValueError('가져온 공통 규칙 초안이 있습니다. 프로젝트 규칙에서 승인하거나 버린 뒤 실행하세요.')
     document = json.loads(row[0]) if row else dict(board_id=board_id, version=0, body='',
         sha256=policy_import.digest(''), sources=[], hard_policy=HARD_POLICY.copy())
     db.execute('INSERT INTO task_policies VALUES (?,?,?)', (task_id, json.dumps(document, ensure_ascii=False), now()))

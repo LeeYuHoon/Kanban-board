@@ -1,11 +1,11 @@
 """Persistent plan/code/validate/test/review state machine; final apply is explicit."""
 import fcntl
-from .git_setup import UNTOUCHED
 from datetime import datetime, timezone
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import threading
 import uuid
@@ -53,6 +53,22 @@ def no_tests(store,run_id):
         except ValueError:continue
         if isinstance(value,dict) and value.get('type')=='turn.completed':return value.get('tests')==0
     return False
+
+
+def command_output(store,run_id):
+    """What the user's command printed last, as text for the AI that has to fix it."""
+    printed=[]
+    for line in runs.tail(store,run_id).splitlines():
+        try:item=json.loads(line).get('item',{})
+        except (ValueError,AttributeError):continue
+        if item.get('type')=='command_execution':printed=['종료 코드 '+str(item.get('exit_code'))+'\n'+str(item.get('aggregated_output',''))]
+        elif item.get('type')=='command_output':printed.append(str(item.get('text','')))
+    return re.sub(r'\x1b\[[0-9;]*m','',''.join(printed))[-12000:]
+
+
+def workspace_ready(run):
+    """Whether a run left a complete work copy that the next run can continue in."""
+    return bool(run.get('workspace')) and (run['status']=='succeeded' or run.get('delivery') not in (None,'','{}')) and Path(run['workspace']).is_dir()
 
 
 def validation_result(state):
@@ -173,6 +189,7 @@ class Engine:
         if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+browser_check.context(self.store,state)+confirmed_text(state)
+        if state.get('asked_again')==state['stage']:text+='직전 답에서 판정 JSON을 읽지 못했습니다. 설명 문장 없이 위 형식의 JSON 하나만 답하세요.\n'
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
         if state.get('feedback'):text+='직전 검증·검수 결과:\n'+state['feedback'][-12000:]+'\n'
@@ -236,7 +253,7 @@ class Engine:
             if run['status'] in runs.ACTIVE:return
             # A completed record can precede the supervisor releasing its workspace lock.
             if run['id'] in self.runner.children:return
-            if run['status']=='succeeded' or run.get('workspace'):state['parent']=run['id']
+            if run['status']=='succeeded' or workspace_ready(run):state['parent']=run['id']
             if run['status']!='succeeded':
                 if state['stage']=='browser':
                     report=browser_check.load(self.store,run['id'])
@@ -247,11 +264,10 @@ class Engine:
                         state.update(status='paused',error='브라우저 확인을 실행하지 못했습니다. 코드 수정은 시작하지 않았습니다. '+self._failure(run['id']));self._save(state);return
                 if state['stage']=='validate':
                     if run.get('failure_kind')=='validation_environment':
-                        state.update(status='paused',error='검증 실행 환경을 준비해야 합니다. Gradle 잠금 소켓·도구 설치·오프라인 의존성을 실행 로그에서 확인하세요. 자동 코드 수정은 시작하지 않았습니다.')
+                        state.update(status='paused',error=self._failure(run['id']) or '검증 실행 환경을 준비해야 합니다. Gradle 잠금 소켓·도구 설치·오프라인 의존성을 실행 로그에서 확인하세요. 자동 코드 수정은 시작하지 않았습니다.')
                         self._save(state);return
                     state['validation_result']=dict(result='fail',digest=state['verified_digest'],run_id=run['id'])
-                    batch=runs.output(self.store,run['id']);feedback=''.join(e['text'] for e in batch['events'])[-12000:]
-                    self._retry(state,feedback);return
+                    self._retry(state,command_output(self.store,run['id']) or run.get('error') or '');return
                 state.update(status='needs_model' if run.get('failure_kind') in ('quota','rate_limit') else 'paused',error=run.get('error') or 'AI 실행이 완료되지 않았습니다. 담당을 선택해 이어받을 수 있습니다.')
                 self._save(state);return
             snapshot=capture(run['workspace'])
@@ -297,21 +313,15 @@ class Engine:
                 if not report:raise ValueError('브라우저 확인 결과를 찾을 수 없습니다. 재개하면 다시 확인합니다.')
                 state['browser']=dict(report,run_id=run['id'],digest=snapshot['digest'])
             if state['stage']=='test':
-                from .parallel_reviews import parse as verdict
-                raw=answers(self.store,run['id'],final_only=True)
-                try:result=verdict(raw)
-                except (ValueError,TypeError):result=None
-                if not result or result['verdict']=='fail':
-                    self._retry(state,json.dumps(result,ensure_ascii=False) if result else (raw or 'AI 테스트의 명시적 판정이 없습니다.'));return
+                result=self._verdict(state,run)
+                if not result:return
+                if result['verdict']=='fail':self._retry(state,json.dumps(result,ensure_ascii=False));return
                 if result['verdict']=='unverified':self.await_check(state,result);return
                 state['feedback']=result['summary']
             if state['stage']=='review':
-                from .parallel_reviews import parse as verdict
-                raw=answers(self.store,run['id'],final_only=True)
-                try:review=verdict(raw)
-                except (ValueError,TypeError):review=None
-                if not review or review['verdict']=='fail':
-                    self._retry(state,raw or '검수의 명시적 승인 응답이 없습니다.');return
+                review=self._verdict(state,run)
+                if not review:return
+                if review['verdict']=='fail':self._retry(state,json.dumps(review,ensure_ascii=False));return
                 if review['verdict']=='unverified':self.await_check(state,review);return
                 state.update(status='awaiting_approval',review=review,error=None)
             else:
@@ -320,8 +330,20 @@ class Engine:
                 state.update(stage=following,current_run=None,error=None)
             self._save(state)
 
+    def _verdict(self,state,run):
+        """The AI's verdict, or None after asking once more or pausing. An unreadable answer is not a defect in the code."""
+        from .parallel_reviews import parse
+        try:result=parse(answers(self.store,run['id'],final_only=True))
+        except (ValueError,TypeError):result=None
+        asked=state.pop('asked_again',None)
+        if result:return result
+        if asked!=state['stage']:
+            state.update(status='running',current_run=None,asked_again=state['stage'],error='판정 형식을 읽지 못해 같은 단계를 한 번 더 요청합니다.')
+        else:state.update(status='paused',error='AI의 답에서 판정을 두 번 읽지 못했습니다. 코드는 되돌리지 않았습니다. 출력을 확인하고 재개하거나 담당을 바꾸세요.')
+        self._save(state)
+
     def _failure(self,run_id):
-        for line in reversed(''.join(e['text'] for e in runs.output(self.store,run_id)['events'] if e['channel']=='stdout').splitlines()):
+        for line in reversed(runs.tail(self.store,run_id).splitlines()):
             try:value=json.loads(line)
             except ValueError:continue
             if isinstance(value,dict) and value.get('type')=='turn.failed':return str(value.get('error',{}).get('message',''))[:600]
@@ -361,7 +383,7 @@ class Engine:
             if state['current_run']:
                 old=runs.detail(self.store,state['current_run'])
                 if old['status'] in runs.ACTIVE or old['id'] in self.runner.children:raise c.Conflict('이전 실행 종료를 기다리세요.')
-                state['parent']=old['id'] if old['workspace'] else state['parent']
+                state['parent']=old['id'] if workspace_ready(old) else state['parent']
             if state['stage']=='preparation':
                 if state.get('preparation'):
                     state['preparation_history']=(state.get('preparation_history',[])+[state['preparation']])[-8:]
@@ -435,12 +457,72 @@ class Engine:
             state=detail(self.store,identifier)
             if state['status']!='awaiting_approval':raise c.Conflict('변경 확인 단계에서만 수정을 요청할 수 있습니다.')
             self._require_runs(state,'수정 요청을')
+            self._require_time(state)
+            self._keep_approved(state)
             return self._send_back(state,text,'사용자 수정 요청 (검증·검수를 마친 변경에 대한 추가 요구):\n')
 
     def _require_runs(self,state,what):
         if state.get('budget_exhausted'):raise ValueError('실행 예산이 소진되었습니다. 종료한 뒤 새 협업을 준비하세요.')
         with self.store.connect() as db:used=db.execute('SELECT COUNT(*) FROM workspace_runs WHERE flow_id=?',(state['id'],)).fetchone()[0]
         if used>=state.get('max_runs',12):raise ValueError('남은 실행 횟수가 없어 '+what+' 진행할 수 없습니다. 종료한 뒤 새 협업을 준비하세요.')
+
+    def _require_time(self,state):
+        with self.store.connect() as db:rows=db.execute('SELECT created_at,finished_at FROM workspace_runs WHERE flow_id=?',(state['id'],)).fetchall()
+        limit=state.get('max_seconds',1800);left=limit-busy_seconds(rows)
+        if left<min(300,limit//4):raise ValueError('남은 실행 시간이 '+str(max(0,int(left//60)))+'분이라 수정과 재검증을 마칠 수 없습니다. 지금 변경을 반영한 뒤 새 협업에서 수정하세요.')
+
+    def _artifact(self,identifier,kind,patch):
+        folder=self.store.path.parent/'flow-artifacts';folder.mkdir(exist_ok=True)
+        path=folder/(identifier+kind+'.patch');path.write_bytes(patch);path.chmod(0o600)
+        return str(path)
+
+    def _keep_approved(self,state):
+        """The revision is made in the same work copy, so keep what was already verified: the user can return to it."""
+        run=runs.detail(self.store,state['parent'])
+        if capture(run['workspace'])['digest']!=state['verified_digest']:raise c.Conflict('확인·검증 이후 작업본이 변경되었습니다.')
+        patch=patch_bytes(run)
+        state['approved_version']=dict(patch_file=self._artifact(state['id'],'-approved',patch),kept_at=now(),
+            values={key:state.get(key) for key in ('parent','verified_digest','review','validation_result','browser')})
+
+    def restore(self,identifier,data):
+        """Give up an unfinished revision and return to the version that had passed every check."""
+        if data:raise ValueError('되돌리기 요청을 확인하세요.')
+        from .parallel_reviews import reset
+        with self.lock:
+            state=detail(self.store,identifier);kept=state.get('approved_version')
+            if state['status'] not in ('paused','needs_model') or not kept:raise c.Conflict('되돌릴 수 있는 승인 대기 변경이 없습니다.')
+            if state['current_run']:
+                last=runs.detail(self.store,state['current_run'])
+                if last['status'] in runs.ACTIVE or last['id'] in self.runner.children:raise c.Conflict('이전 실행 종료를 기다리세요.')
+            reset(self,state)
+            run=runs.detail(self.store,kept['values']['parent']);workspace=Path(run['workspace']);patch=Path(kept['patch_file']).read_bytes()
+            lock=self.runner._file_lock('workspace-'+(run.get('workspace_key') or run['id'])+'.lock')
+            if lock is None:raise c.Conflict('이 작업본의 실행을 정리 중입니다. 잠시 후 다시 시도하세요.')
+            try:
+                if capture(workspace)['digest']!=kept['values']['verified_digest']:
+                    state['discarded_patch']=self._artifact(identifier,'-discarded',patch_bytes(run))
+                    runs.git(workspace,'reset','--hard',run['base_commit'],timeout=60);runs.git(workspace,'clean','-fd',timeout=60)
+                    if patch and subprocess.run(['git','-C',str(workspace),'apply','-'],input=patch,capture_output=True,timeout=60).returncode:raise ValueError('승인 대기 변경을 작업본에 되돌리지 못했습니다.')
+                if capture(workspace)['digest']!=kept['values']['verified_digest']:raise ValueError('되돌린 작업본이 검증한 코드와 다릅니다. 반영할 수 없습니다.')
+            finally:os.close(lock)
+            for key in ('unverified_pending','restart_code','asked_again','approved_version'):state.pop(key,None)
+            state.update(kept['values'],status='awaiting_approval',stage='review',current_run=None,pending_run=None,error=None)
+            return self._save(state)
+
+    def settle(self,identifier,data):
+        """The user's answer after an interrupted apply. Checked against the original before it is recorded."""
+        if set(data)!={'result'} or data['result'] not in ('applied','retry','cancelled'):raise ValueError('반영 상태를 선택하세요.')
+        with self.lock:
+            state=detail(self.store,identifier)
+            if state['status']!='needs_review':raise c.Conflict('반영 상태 확인을 기다리는 단계가 아닙니다.')
+            project=runs.detail(self.store,state['parent'])['project'];patch=state.get('patch_file')
+            fits=lambda *extra:bool(patch) and Path(patch).is_file() and subprocess.run(['git','-C',project,'apply','--check',*extra,patch],capture_output=True,timeout=30).returncode==0
+            found='applied' if fits('-R') else 'absent' if fits() else 'partial'
+            if data['result']=='applied' and found=='absent':raise c.Conflict('원본에 이 변경이 없습니다. 다시 반영하거나 반영하지 않고 종료하세요.')
+            if data['result']=='retry' and found!='absent':raise c.Conflict('원본에 이 변경이 이미 있거나 일부만 남아 있습니다. 원본을 확인해 되돌린 뒤 다시 시도하거나, 반영됨으로 표시하세요.')
+            state['settled']=dict(result=data['result'],found=found,settled_at=now())
+            state.update(status={'retry':'awaiting_approval'}.get(data['result'],data['result']),error=None if data['result']!='cancelled' else '반영 상태를 확인한 뒤 사용자가 종료했습니다.')
+            return self._save(state)
 
     def _send_back(self,state,text,heading):
         from .parallel_reviews import reset
@@ -509,8 +591,7 @@ class Engine:
                 patch=patch_bytes(run)
                 if capture(run['workspace'])['digest']!=snapshot['digest']:raise c.Conflict('패치 준비 중 작업본이 변경되었습니다. 다시 검증하세요.')
                 if not patch:state.update(status='applied',error='반영할 변경이 없습니다.');return self._save(state)
-                folder=self.store.path.parent/'flow-artifacts';folder.mkdir(exist_ok=True)
-                artifact=folder/(identifier+'.patch');artifact.write_bytes(patch);artifact.chmod(0o600)
+                artifact=Path(self._artifact(identifier,'',patch))
                 command=['git','-c','core.hooksPath=/dev/null','-C',str(project),'apply','--index']
                 checked=subprocess.run(command+['--check',str(artifact.resolve())],capture_output=True,timeout=15)
                 if checked.returncode:raise c.Conflict('원본과 변경 내용이 맞지 않습니다. 직접 확인하세요.')
@@ -523,7 +604,10 @@ class Engine:
             finally:os.close(fd)
 
     def _loop(self):
-        while not self.stopping.wait(.5):
+        from .polling import guarded
+        while not self.stopping.wait(.5):guarded('workflow',self._poll)
+
+    def _poll(self):
             with self.store.connect() as db:ids=[r['id'] for r in db.execute("SELECT id FROM workspace_flows WHERE status IN ('running','waiting_capacity')")]
             for identifier in ids:
                 if self.stopping.is_set():return

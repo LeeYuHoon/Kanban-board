@@ -33,10 +33,25 @@ def _unverified(value):
     return items
 
 
-def parse(raw):
+def extract(raw):
+    """The verdict object of a reply, also when the AI wrote sentences or a code fence around it."""
     text=raw.strip()
-    if text.startswith('```'):text='\n'.join(text.splitlines()[1:-1])
-    value=json.loads(text)
+    try:return json.loads(text)
+    except ValueError:pass
+    decoder=json.JSONDecoder();found=[];position=text.find('{')
+    while position!=-1:
+        try:value,end=decoder.raw_decode(text,position)
+        except ValueError:end=position+1
+        else:
+            if isinstance(value,dict) and ('verdict' in value or 'approved' in value):found.append(value)
+        position=text.find('{',end)
+    if not found:raise ValueError('판정 JSON이 없습니다.')
+    if len({json.dumps([v.get('verdict'),v.get('approved')]) for v in found})>1:raise ValueError('서로 다른 판정이 함께 있습니다.')
+    return found[-1]
+
+
+def parse(raw):
+    value=extract(raw)
     if not isinstance(value,dict) or not isinstance(value.get('summary'),str) or type(value.get('approved',False)) is not bool:
         raise ValueError('승인 여부와 판단 근거가 필요합니다.')
     if 'verdict' in value:verdict=value['verdict']

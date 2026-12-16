@@ -93,6 +93,6 @@ class Monitor:
     def start(self):self.thread.start()
     def stop(self):self.stop_event.set();self.thread.join(timeout=5) if self.thread.is_alive() else None
     def loop(self):
+        from .polling import guarded
         while not self.stop_event.wait(2):
-            try:self.tick()
-            except (OSError,ValueError):pass
+            guarded('tool trial',self.tick)

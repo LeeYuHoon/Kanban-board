@@ -154,7 +154,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         return self.respond(200, {'tools':tool_registry.listing(store)})
                     if path == '/api/execution/policies':
                         board_id=query.get('board',[''])[0]
-                        return self.respond(200,gateway.policy_current(board_id) if policy_device(board_id) and gateway else {'policy':policies.current(store,board_id)})
+                        return self.respond(200,gateway.policy_current(board_id) if policy_device(board_id) and gateway else {'policy':policies.current(store,board_id),'pending_draft':policies.pending(store,board_id)})
                     if path == '/api/execution/task-evidence':
                         from .execution_evidence import task_evidence
                         return self.respond(200, task_evidence(store, query.get('task',[''])[0]))
@@ -386,6 +386,8 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         value=capabilities.status(store,data['release_id'],data['combination'])
                     elif path == '/api/execution/policy-preview' and set(data)=={'board_id'}:
                         value=gateway.policy_preview(data['board_id']) if policy_device(data['board_id']) and gateway else policies.preview(store,data['board_id'])
+                    elif path == '/api/execution/policy-discard' and set(data)=={'board_id'}:
+                        value=gateway.policy_discard(data['board_id']) if policy_device(data['board_id']) and gateway else policies.discard(store,data['board_id'])
                     elif path == '/api/execution/policy-approve':
                         if 'device_id' in data and gateway:
                             device=data.pop('device_id');value=gateway._call(device,'execution-policy-approve',data=data)
