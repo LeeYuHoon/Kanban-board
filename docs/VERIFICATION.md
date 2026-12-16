@@ -583,3 +583,13 @@ Git에는 테스트 코드와 이 문서만 남기고, QA 데이터와 이미지
 - 자동 테스트(모의 CLI): `tests/test_research.py` 후속 대화 9개 — 대화 이어받기, 보고서 기반 대체, 모델·노력 변경, 한 번에 하나·중단, 시간 제한, 중복 요청, 재시작, 채택과 동시 진행.
 - 브라우저 점검(모의 CLI): `scripts/workspace_pm_smoke.cjs` 17개 통과 — 입력 중인 질문이 3초 새로고침에 지워지지 않음, 답이 쌓임, HTML에 포함됨.
 - 실제 모델로 확인하지 않음: 실제 Claude Code·Codex가 끝난 조사 대화를 이어받아 답하는지, 답변 품질.
+
+## 검수의 「확인 못 함」 판정 — 2026-12-16
+
+- 배경: 실제 작업실의 11/14 작업에서 AI 테스트가 결함을 찾지 못하고도 브라우저·클립보드를 확인할 수 없다는 이유로 불합격을 내, 구현·테스트를 세 번 반복한 뒤 멈췄다.
+- 구현: 테스트·검수 판정을 `pass`/`fail`/`unverified`로 나눴다. `unverified`는 재구현 없이 멈추고 사용자의 항목별 확인을 기다린다(`flow-action`의 `confirm`). 모두 이상 없으면 다음 단계로, 문제가 있으면 구현으로 돌아간다. 확인은 검증한 코드 지문에 묶인다. 병렬 검수는 결함 유무가 갈릴 때만 의견 불일치로 본다. 기존 `approved` 형식의 응답도 그대로 읽는다.
+- 사용자가 확인해 통과한 작업은 도구 비교 시험의 「독립 검수 통과」로 세지 않는다.
+- `python3 -m unittest discover -s tests`: 430개 통과 (추가 전 423개).
+- `node scripts/workspace_confirm_smoke.cjs`: 7개 통과(모의 CLI). 회귀 확인: `workspace_app_smoke` 36개, `workspace_reports_smoke` 10개, `workflow_smoke`, `parallel_review_smoke` 통과.
+- 실제 모델(`scripts/real_verdict_check.py`, 임시 프로젝트, 각 1회): Claude Code와 Codex 모두 브라우저 확인만 남은 코드는 `unverified`, 속성 오타를 심은 코드는 `fail`로 판정했다.
+- **미검증**: 실제 작업실 DB에서의 전체 흐름, 두 Mac 사이의 원격 확인 전달, Ollama 모델의 새 판정 형식 준수. 분업의 통합 검수는 아직 승인·거절 두 가지만 사용한다.

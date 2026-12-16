@@ -133,6 +133,33 @@ class ParallelReviewTests(unittest.TestCase):
         value=copy.deepcopy(legacy);value['plan']['additional']=[legacy['code']]
         with self.assertRaises(ValueError):c.roles(value)
 
+    def test_unverified_member_is_no_disagreement_and_waits_for_the_user(self):
+        path=self.bin/'claude';source=path.read_text()
+        source=source.replace("if '--print' in sys.argv:","if 'JSON 하나로 답하세요' in prompt and '독립 담당' in prompt:text=json.dumps({'verdict':'unverified','summary':'No defect','findings':[],'unverified':[{'item':'Browser','reason':'No browser'}]})\nif '--print' in sys.argv:",1)
+        path.write_text(source)
+        _,flow=self.create()
+        for stage in ('test','review'):
+            flow,_=self.advance(flow)
+            self.assertEqual((flow['status'],flow['stage']),('paused',stage),flow)
+            pending=flow['unverified_pending'];self.assertEqual(pending['result']['unverified'][0]['reviewers'],[2]);self.assertFalse(pending['result']['disagreement'])
+            flow=self.engine.confirm(flow['id'],dict(pending=pending['id'],items=[dict(result='ok',note='')]))
+        self.assertEqual(flow['status'],'awaiting_approval',flow)
+        self.assertEqual([a['stage'] for a in flow['attempts']].count('code'),1)
+        self.assertEqual([g['stage'] for g in [*flow['review_history'],flow['parallel_group']]],['test','review'])
+
+    def test_verdict_rules(self):
+        answer=lambda **v:parse(json.dumps(dict(dict(summary='s'),**v),ensure_ascii=False))
+        high=dict(title='t',file='f',severity='high',evidence='e',reproduction='r')
+        self.assertEqual(answer(approved=True)['verdict'],'pass');self.assertEqual(answer(approved=False)['verdict'],'fail')
+        self.assertEqual(answer(verdict='pass')['verdict'],'pass');self.assertTrue(answer(verdict='pass')['approved'])
+        self.assertEqual(answer(verdict='pass',unverified=['x'])['verdict'],'unverified','a pass with open items is not a pass')
+        self.assertEqual(answer(verdict='unverified',unverified=['x'],findings=[high])['verdict'],'fail','a real defect wins')
+        self.assertEqual(answer(verdict='pass',approved=False)['verdict'],'fail')
+        self.assertEqual(answer(approved=False,unverified=['x'])['verdict'],'fail')
+        self.assertEqual(len(answer(verdict='unverified')['unverified']),1,'there is always something to confirm')
+        for bad in (dict(),dict(verdict='maybe'),dict(verdict='unverified',unverified='x'),dict(verdict='unverified',unverified=[dict(reason='no item')])):
+            with self.assertRaises(ValueError,msg=str(bad)):answer(**bad)
+
     def test_merge_retains_minority_evidence_and_rejects_invalid_result(self):
         finding=dict(title='Duplicate request',file='api.py:4',severity='high',evidence='counter increments twice',reproduction='submit twice')
         result=merge([dict(result=dict(approved=True,summary='ok',findings=[])),dict(result=dict(approved=False,summary='bug',findings=[finding]))])

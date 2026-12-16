@@ -157,6 +157,7 @@ class Service:
             if op=='execution-flow-resume':return {'flow':self.flows.resume(request['id'],request['data'])}
             if op=='execution-flow-plan':return {'flow':self.flows.plan(request['id'],request['data'])}
             if op=='execution-flow-revise':return {'flow':self.flows.revise(request['id'],request['data'])}
+            if op=='execution-flow-confirm':return {'flow':self.flows.confirm(request['id'],request['data'])}
             if op=='execution-flow-answers':return {'flow':self.flows.answer(request['id'],request['data'])}
             if op=='execution-run-diff':
                 from .workspace_artifacts import run_diff

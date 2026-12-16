@@ -455,6 +455,73 @@ class FlowHardeningTests(unittest.TestCase):
         self.assertNotIn('review',[a['stage'] for a in flow['attempts']])
         self.assertIn('3 tests fail',flow['feedback'])
 
+    def unverified_flow(self,stage,engine_patch=True):
+        """Run until the given stage answers "no defect, but I could not check the browser"."""
+        task,flow,_=self.flow();real_answers=w.answers
+        verdict=dict(verdict='unverified',summary='No defect found',findings=[],unverified=[dict(item='Mobile layout',reason='No browser',how='Open the page'),'Clipboard'])
+        def answer(store,identifier,*args,**kwargs):
+            if r.detail(self.store,identifier)['role']==stage:return json.dumps(verdict)
+            return real_answers(store,identifier,*args,**kwargs)
+        with patch.object(w,'answers',side_effect=answer):return task,self.complete_flow(flow)
+
+    def test_unverified_test_waits_for_the_user_and_never_reimplements(self):
+        task,flow=self.unverified_flow('test');pending=flow['unverified_pending']
+        self.assertEqual((flow['status'],flow['stage'],flow['retries'],flow.get('restart_code')),('paused','test',0,None))
+        self.assertEqual([a['stage'] for a in flow['attempts']].count('code'),1)
+        self.assertEqual([i['item'] for i in pending['result']['unverified']],['Mobile layout','Clipboard'])
+        ok=dict(result='ok',note='');good=dict(pending=pending['id'],items=[dict(ok,note='390px 확인'),ok])
+        for bad in ({},dict(good,extra=1),dict(good,items='x'),dict(good,items=[ok,dict(result='',note='')]),dict(good,items=[ok,dict(result='problem',note=' ')]),dict(good,items=[ok,dict(result='ok',note=3)])):
+            with self.assertRaises(ValueError,msg=str(bad)):self.engine.confirm(flow['id'],bad)
+        for stale in (dict(good,pending='0'*32),dict(good,items=[ok])):
+            with self.assertRaises(c.Conflict):self.engine.confirm(flow['id'],stale)
+        self.assertEqual(w.detail(self.store,flow['id'])['unverified_pending'],pending,'a rejected request changes nothing')
+        engine=w.Engine(self.store,self.manager);self.addCleanup(engine.stop);self.engine=engine
+        from kanban.execution_router import Router
+        state=Router(self.store,self.manager,None,engine).action(flow['id'],dict(good,action='confirm'))
+        self.assertEqual((state['status'],state['stage']),('running','review'));self.assertNotIn('unverified_pending',state)
+        context=engine._context(state);self.assertIn('Mobile layout / 메모: 390px 확인',context);self.assertIn('Clipboard',context)
+        with self.assertRaises(c.Conflict):engine.confirm(flow['id'],good)
+        done=self.complete_flow(state);self.assertEqual(done['status'],'awaiting_approval',done)
+        self.assertEqual([a['stage'] for a in done['attempts']],['plan','code','validate','test','review'])
+        self.assertEqual(engine.apply(flow['id'],{'digest':engine.diff(flow['id'])['digest']})['status'],'applied')
+
+    def test_unverified_review_confirmed_by_the_user_can_be_applied_and_is_reported(self):
+        from kanban import task_report
+        task,flow=self.unverified_flow('review')
+        self.assertEqual((flow['status'],flow['stage']),('paused','review'))
+        with self.assertRaises(ValueError):self.engine.apply(flow['id'],{'digest':flow['verified_digest']})
+        self.assertIn('직접 확인 대기',task_report.build(self.store,task['id'])['markdown'])
+        ok=dict(result='ok',note='');state=self.engine.confirm(flow['id'],dict(pending=flow['unverified_pending']['id'],items=[ok,ok]))
+        self.assertEqual(state['status'],'awaiting_approval');self.assertTrue(state['review']['approved']);self.assertTrue(state['review']['confirmed_by_user'])
+        self.assertEqual(state['review']['verdict'],'unverified','the record keeps what the AI actually said')
+        text=task_report.build(self.store,task['id'])['markdown'];self.assertIn('사용자가 직접 확인한 항목',text);self.assertIn('이상 없음: Mobile layout',text)
+        self.assertEqual(self.engine.apply(flow['id'],{'digest':flow['verified_digest']})['status'],'applied')
+
+    def test_problem_found_by_the_user_goes_back_to_code_and_drops_old_confirmations(self):
+        task,flow=self.unverified_flow('review')
+        items=[dict(result='ok',note=''),dict(result='problem',note='붙여넣기가 안 됨')]
+        state=self.engine.confirm(flow['id'],dict(pending=flow['unverified_pending']['id'],items=items))
+        self.assertEqual((state['status'],state['stage'],state['verified_digest'],state['review']),('running','code',None,None))
+        self.assertIn('Clipboard: 붙여넣기가 안 됨',state['feedback']);self.assertNotIn('Mobile layout',state['feedback'])
+        done=self.complete_flow(state);self.assertEqual(done['status'],'awaiting_approval',done)
+        self.assertIn('# revised',self.engine.diff(flow['id'])['patch'])
+        self.assertEqual(w.confirmed(done),[],'a confirmation only counts for the code it was made on')
+
+    def test_confirmation_is_refused_when_the_workspace_changed_or_no_runs_are_left(self):
+        task,flow=self.unverified_flow('test');ok=dict(result='ok',note='');data=dict(pending=flow['unverified_pending']['id'],items=[ok,ok])
+        limited=dict(flow,max_runs=len(flow['attempts']));self.engine._save(limited)
+        with self.assertRaises(ValueError):self.engine.confirm(flow['id'],data)
+        self.engine._save(dict(limited,max_runs=12))
+        workspace=Path(r.detail(self.store,flow['parent'])['workspace']);(workspace/'app.py').write_text('ANSWER=43\n')
+        with self.assertRaises(c.Conflict):self.engine.confirm(flow['id'],data)
+        self.assertIn('unverified_pending',w.detail(self.store,flow['id']))
+
+    def test_resume_asks_the_ai_to_judge_the_same_stage_again(self):
+        task,flow=self.unverified_flow('test');state=self.engine.resume(flow['id'],{})
+        self.assertEqual((state['stage'],state['status']),('test','running'));self.assertNotIn('unverified_pending',state)
+        done=self.complete_flow(state);self.assertEqual(done['status'],'awaiting_approval',done)
+        self.assertEqual([a['stage'] for a in done['attempts']],['plan','code','validate','test','test','review'])
+
     def test_failed_run_without_workspace_keeps_previous_parent(self):
         task,flow,_=self.flow()
         flow=self.complete_flow(flow);parent=flow['parent']

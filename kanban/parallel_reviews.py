@@ -5,12 +5,45 @@ from . import collaboration as c, executions as runs
 from .workspace_artifacts import capture, answers
 
 
+VERDICTS=('pass','fail','unverified')
+# What every test and review AI answers. "Could not check" is its own verdict: it never sends correct
+# code back to implementation, and it never counts as a pass until the user checks the listed items.
+FORMAT='''{"verdict":"pass 또는 fail 또는 unverified","summary":"판단 근거","findings":[{"title":"문제","file":"파일:위치","severity":"critical/high/medium/low","evidence":"근거","reproduction":"재현 방법"}],"unverified":[{"item":"확인하지 못한 완료 조건","reason":"확인하지 못한 이유","how":"사용자가 직접 확인하는 방법"}]}
+판정 기준:
+- pass: 완료 조건을 확인했고 고칠 결함이 없음.
+- fail: 근거가 있는 결함·회귀·누락을 찾음. findings에 기록하세요.
+- unverified: 결함은 찾지 못했지만 이 실행 환경(읽기 전용, 브라우저·네트워크·외부 서비스 없음)에서 확인할 수 없는 완료 조건이 남음. unverified에 항목별로 기록하세요.
+확인 수단이 없다는 이유만으로 fail로 답하지 마세요. 확인하지 못한 완료 조건을 남긴 채 pass로 답하지도 마세요. 코드 읽기나 허용된 명령으로 확인할 수 있는 항목은 직접 확인한 뒤 판정하세요. 해당 항목이 없으면 findings와 unverified는 빈 배열입니다.
+'''
+
+
+def verdict_of(result):
+    """The verdict of a parsed result; results saved before the third verdict existed only have `approved`."""
+    return result.get('verdict') or ('pass' if result['approved'] else 'fail')
+
+
+def _unverified(value):
+    if not isinstance(value,list) or len(value)>20:raise ValueError('확인하지 못한 항목 형식을 확인하세요.')
+    items=[]
+    for entry in value:
+        if isinstance(entry,str):entry=dict(item=entry)
+        if not isinstance(entry,dict) or not isinstance(entry.get('item'),str) or not entry['item'].strip() or any(not isinstance(entry.get(k,''),str) for k in ('reason','how')):
+            raise ValueError('확인하지 못한 항목에는 내용과 이유가 필요합니다.')
+        items.append({k:entry.get(k,'').strip()[:2000] for k in ('item','reason','how')})
+    return items
+
+
 def parse(raw):
     text=raw.strip()
     if text.startswith('```'):text='\n'.join(text.splitlines()[1:-1])
     value=json.loads(text)
-    if not isinstance(value,dict) or type(value.get('approved')) is not bool or not isinstance(value.get('summary'),str):
+    if not isinstance(value,dict) or not isinstance(value.get('summary'),str) or type(value.get('approved',False)) is not bool:
         raise ValueError('승인 여부와 판단 근거가 필요합니다.')
+    if 'verdict' in value:verdict=value['verdict']
+    elif 'approved' in value:verdict='pass' if value['approved'] else 'fail'
+    else:verdict=None
+    if verdict not in VERDICTS:raise ValueError('승인 여부와 판단 근거가 필요합니다.')
+    if verdict=='pass' and value.get('approved') is False:verdict='fail'
     findings=value.get('findings',[])
     if not isinstance(findings,list) or len(findings)>30:raise ValueError('지적 목록 형식을 확인하세요.')
     for finding in findings:
@@ -18,8 +51,12 @@ def parse(raw):
             raise ValueError('지적에는 제목·파일·심각도·근거·재현 방법이 필요합니다.')
         if finding['severity'] not in ('critical','high','medium','low'):raise ValueError('지적 심각도를 확인하세요.')
         if any(len(finding[k])>6000 for k in ('title','file','evidence','reproduction')):raise ValueError('지적 본문이 너무 깁니다.')
-    approved=value['approved'] and not any(f['severity'] in ('critical','high') for f in findings)
-    return dict(approved=approved,summary=value['summary'][:6000],findings=findings)
+    unverified=_unverified(value.get('unverified',[]))
+    if any(f['severity'] in ('critical','high') for f in findings):verdict='fail'
+    elif verdict=='pass' and unverified:verdict='unverified'
+    elif verdict=='unverified' and not unverified:
+        unverified=[dict(item='검수 담당이 확인을 마치지 못했습니다.',reason=value['summary'][:2000],how='')]
+    return dict(approved=verdict=='pass',verdict=verdict,summary=value['summary'][:6000],findings=findings,unverified=unverified)
 
 
 def merge(members):
@@ -32,8 +69,14 @@ def merge(members):
             if order.index(item['severity'])>order.index(findings[key]['severity']):findings[key]['severity']=item['severity']
             findings[key]['reviewers'].append(index+1)
             findings[key]['evidence_by_reviewer'].append(dict(reviewer=index+1,evidence=item['evidence'],reproduction=item['reproduction']))
-    approvals=[m['result']['approved'] for m in members]
-    return dict(approved=all(approvals),disagreement=any(approvals) and not all(approvals),
+    unverified={}
+    for index,member in enumerate(members):
+        for entry in member['result'].get('unverified',[]):
+            unverified.setdefault(entry['item'],dict(entry,reviewers=[]))['reviewers'].append(index+1)
+    verdicts=[verdict_of(m['result']) for m in members];failed=[v=='fail' for v in verdicts]
+    # Only "a defect exists" against "no defect found" is a disagreement worth a cross review.
+    verdict='fail' if any(failed) else 'unverified' if 'unverified' in verdicts else 'pass'
+    return dict(approved=verdict=='pass',verdict=verdict,disagreement=any(failed) and not all(failed),unverified=list(unverified.values())[:20],
                 summary='\n'.join(str(i+1)+'. '+m['result']['summary'] for i,m in enumerate(members)),findings=list(findings.values()))
 
 
@@ -74,7 +117,7 @@ def tick(engine,state):
                 stop(engine,state);state.update(status='paused',budget_exhausted=True,error='병렬 검수 실행 예산이 소진되었습니다.');engine._save(state);return
             context=group['context']+'\n독립 담당 '+str(index+1)+': 파일 수정 없이 같은 결과물을 검토하세요. 추측을 확인된 결함으로 표시하지 마세요.\n'
             context+='공통으로 목표·오류·회귀를 확인하고, 추가 집중 영역은 '+('요구사항 누락과 사용자 흐름','경계값과 동시 실행 및 상태 전이','권한과 데이터 무결성','테스트 누락과 실패 복구')[index]+'입니다.\n'
-            context+='JSON 하나로 답하세요: {"approved":true 또는 false,"summary":"판단 근거","findings":[{"title":"문제","file":"파일:위치","severity":"critical/high/medium/low","evidence":"근거","reproduction":"재현 방법"}]}. 지적이 없으면 findings는 빈 배열입니다.\n'
+            context+='JSON 하나로 답하세요: '+FORMAT
             if group.get('peer_results'):context+='첫 독립 검수 이후 의견 확인입니다. 아래 쟁점만 근거로 재검토하세요:\n'+group['peer_results']
             try:
                 engine.runner.start(state['task_id'],dict(id=member['run_id'],revision=state['revision'],role=group['stage'],mode='worktree',assignment=member['assignment'],parent=group['parent']),flow_id=state['id'],write_allowed=False,context=context)
@@ -102,11 +145,15 @@ def tick(engine,state):
     if result['disagreement']:
         state['feedback']=json.dumps(result,ensure_ascii=False)[-12000:]
         state.update(status='paused',restart_code=True,error='교차 검토 후에도 의견이 다릅니다. 지적 근거를 확인한 뒤 수정 단계로 재개하세요.');engine._save(state);return
-    if not result['approved']:
+    if result['verdict']=='fail':
         state.setdefault('review_history',[]).append(group);state['parallel_group']=None
         engine._retry(state,json.dumps(result,ensure_ascii=False));return
     state['parent']=group['members'][-1]['run_id']
     state['current_run']=None
+    if result['verdict']=='unverified':
+        if group['stage']=='test':
+            state.setdefault('review_history',[]).append(group);state['parallel_group']=None
+        engine.await_check(state,result);return
     if group['stage']=='test':
         state['feedback']=result['summary'];state.setdefault('review_history',[]).append(group);state['parallel_group']=None
         state.update(stage='review',status='running',error=None)

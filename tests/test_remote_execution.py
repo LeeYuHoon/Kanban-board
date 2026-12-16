@@ -116,6 +116,8 @@ class RemoteExecutionTests(unittest.TestCase):
             time.sleep(.1)
         self.assertEqual(state['status'],'awaiting_approval',state)
         self.assertEqual(len(r.listing(self.main,task['id'])),5)
+        with self.assertRaises(ValueError) as refused:self.gateway.flow_action(state['id'],'confirm',data={'pending':'0'*32,'items':[]})
+        self.assertIn('직접 확인을 기다리는 단계가 아닙니다',str(refused.exception),'the request reaches the remote engine')
         evidence=self.gateway.flow_action(state['id'],'diff')
         state=self.gateway.flow_action(state['id'],'apply',data={'digest':evidence['digest']})
         self.assertEqual(state['status'],'applied');self.assertEqual((self.project/'app.py').read_text(),'ANSWER=42\n')

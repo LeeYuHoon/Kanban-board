@@ -112,9 +112,17 @@ def build(store, task_id):
             lines += [note]
         lines += ['', '## 검증과 검수', '', '- 검증 명령: `' + ' '.join(flow['validation']).replace('`', "'") + '`', '- 자동 수정: %d회 (최대 %d회)' % (flow.get('retries', 0), flow.get('max_retries', 0))]
         if (flow.get('review') or {}).get('summary'):
-            lines += ['- 검수 판단: 승인', ''] + _quote(str(flow['review']['summary']))
+            lines += ['- 검수 판단: ' + ('결함 없음 · AI가 확인하지 못한 항목은 사용자가 직접 확인' if flow['review'].get('confirmed_by_user') else '승인'), ''] + _quote(str(flow['review']['summary']))
         elif flow.get('feedback'):
             lines += ['- 최근 검증·검수 결과:', ''] + _quote(flow['feedback'][-3000:])
+        pending = flow.get('unverified_pending') if flow['status'] == 'paused' else None
+        if pending:
+            lines += ['', '### AI가 확인하지 못한 항목 (직접 확인 대기)', ''] + ['- %s — %s' % (_cell(i['item']), _cell(i['reason'] or '이유 없음')) for i in pending['result']['unverified']]
+        if flow.get('confirmations'):
+            lines += ['', '### 사용자가 직접 확인한 항목', '']
+            for entry in flow['confirmations']:
+                past = '' if entry['digest'] == flow.get('verified_digest') else ' (이후 코드가 바뀜)'
+                lines += ['- %s%s · %s: %s%s' % (_local(entry['confirmed_at']), past, '이상 없음' if i['result'] == 'ok' else '문제 발견', _cell(i['item']), ' — ' + _cell(i['note']) if i['note'] else '') for i in entry['items']]
         if flow.get('error'):
             lines += ['', '**확인이 필요한 상태**: ' + flow['error']]
         if flow.get('revisions'):

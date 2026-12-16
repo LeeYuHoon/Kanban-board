@@ -34,6 +34,17 @@ def answers_text(answers):
     return '\n'.join(lines)+'\n'
 
 
+def confirmed(state):
+    """Items the user checked by hand on exactly the code that is verified now; any code change drops them."""
+    return [item for entry in state.get('confirmations',[]) if entry['digest']==state.get('verified_digest') for item in entry['items'] if item['result']=='ok']
+
+
+def confirmed_text(state):
+    items=confirmed(state)
+    if not items:return ''
+    return '사용자가 지금과 같은 코드에서 직접 확인한 항목 (확인하지 못한 항목으로 다시 보고하지 마세요):\n'+''.join('- '+i['item']+(' / 메모: '+i['note'] if i['note'] else '')+'\n' for i in items)
+
+
 def migrate(db):
     db.execute('''CREATE TABLE IF NOT EXISTS workspace_flows(
         id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES collaboration_tasks(id),
@@ -124,6 +135,7 @@ class Engine:
 
     def _context(self,state):
         text='자동 협업 단계: '+state['stage']+'\n'
+        from .parallel_reviews import FORMAT
         if state['stage']=='preparation':
             from .team_preparation import PROMPT
             text+=PROMPT+'\n허용된 설치·검증 완료 도구 후보 (빈 목록이면 기본 기능 우선):\n'+json.dumps(state.get('tool_candidates',[]),ensure_ascii=False)+'\n'
@@ -134,8 +146,9 @@ class Engine:
             from .project_manager import context as pm_context
             with self.store.connect() as db:text+=pm_context(db,state['task_id'])
         if state['stage']=='plan':text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. 사용자가 확인한 계획만 구현합니다.\n'
-        if state['stage']=='review':text+='검수 결과를 JSON 하나로 답하세요: {"approved": true 또는 false, "summary": "판단 근거"}. 테스트 결과와 목표 충족 여부를 확인하세요.\n'
-        if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='테스트·검수 결과를 JSON 하나로 답하세요: {"approved": true 또는 false, "summary": "판단 근거"}. 검증 명령 결과와 테스트 누락·회귀를 확인하세요.\n'
+        if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
+        if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
+        if state['stage'] in ('test','review'):text+=confirmed_text(state)
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
         if state.get('feedback'):text+='직전 검증·검수 결과:\n'+state['feedback'][-12000:]+'\n'
@@ -249,22 +262,28 @@ class Engine:
                 raw=answers(self.store,run['id'],final_only=True)
                 try:result=verdict(raw)
                 except (ValueError,TypeError):result=None
-                if not result or not result['approved']:
+                if not result or result['verdict']=='fail':
                     self._retry(state,json.dumps(result,ensure_ascii=False) if result else (raw or 'AI 테스트의 명시적 판정이 없습니다.'));return
+                if result['verdict']=='unverified':self.await_check(state,result);return
                 state['feedback']=result['summary']
             if state['stage']=='review':
+                from .parallel_reviews import parse as verdict
                 raw=answers(self.store,run['id'],final_only=True)
-                stripped=raw.strip()
-                if stripped.startswith('```'):
-                    stripped='\n'.join(stripped.splitlines()[1:-1])
-                try:review=json.loads(stripped)
-                except ValueError:review={}
-                if not isinstance(review,dict) or review.get('approved') is not True:
+                try:review=verdict(raw)
+                except (ValueError,TypeError):review=None
+                if not review or review['verdict']=='fail':
                     self._retry(state,raw or '검수의 명시적 승인 응답이 없습니다.');return
+                if review['verdict']=='unverified':self.await_check(state,review);return
                 state.update(status='awaiting_approval',review=review,error=None)
             else:
                 state.update(stage=STAGES[STAGES.index(state['stage'])+1],current_run=None,error=None)
             self._save(state)
+
+    def await_check(self,state,result):
+        """No defect was found, but the AI could not check everything: wait for the user instead of re-implementing."""
+        state['unverified_pending']=dict(id=uuid.uuid4().hex,stage=state['stage'],digest=state['verified_digest'],result=result,created_at=now())
+        state.update(status='paused',current_run=None,error='결함은 찾지 못했지만 AI가 확인하지 못한 항목이 '+str(len(result['unverified']))+'개 있습니다. 직접 확인한 결과를 알려 주세요.')
+        self._save(state)
 
     def pause(self,identifier,cancel=False):
         with self.lock:
@@ -306,6 +325,7 @@ class Engine:
                 if isinstance(replacement,dict) and 'additional' not in replacement and assigned[role].get('additional'):replacement['additional']=assigned[role]['additional']
                 assigned[role]=replacement;state['roles']=c.roles(assigned)
             state.pop('questions_pending',None)
+            state.pop('unverified_pending',None)  # resuming asks the AI to judge the same stage again
             state.update(status='running',current_run=None,pending_run=None,error=None)
             return self._save(state)
 
@@ -366,15 +386,51 @@ class Engine:
         with self.lock:
             state=detail(self.store,identifier)
             if state['status']!='awaiting_approval':raise c.Conflict('변경 확인 단계에서만 수정을 요청할 수 있습니다.')
-            if state.get('budget_exhausted'):raise ValueError('실행 예산이 소진되었습니다. 종료한 뒤 새 협업을 준비하세요.')
-            with self.store.connect() as db:used=db.execute('SELECT COUNT(*) FROM workspace_runs WHERE flow_id=?',(identifier,)).fetchone()[0]
-            if used>=state.get('max_runs',12):raise ValueError('남은 실행 횟수가 없어 수정 요청을 진행할 수 없습니다. 종료한 뒤 새 협업을 준비하세요.')
-            from .parallel_reviews import reset
-            reset(self,state)
-            state.setdefault('revisions',[]).append({'text':text,'created_at':now(),'digest':state.get('verified_digest')})
-            state['revisions']=state['revisions'][-20:]
-            state.update(status='running',stage='code',current_run=None,pending_run=None,review=None,verified_digest=None,
-                         failure_fingerprints=[],feedback='사용자 수정 요청 (검증·검수를 마친 변경에 대한 추가 요구):\n'+text,error=None)
+            self._require_runs(state,'수정 요청을')
+            return self._send_back(state,text,'사용자 수정 요청 (검증·검수를 마친 변경에 대한 추가 요구):\n')
+
+    def _require_runs(self,state,what):
+        if state.get('budget_exhausted'):raise ValueError('실행 예산이 소진되었습니다. 종료한 뒤 새 협업을 준비하세요.')
+        with self.store.connect() as db:used=db.execute('SELECT COUNT(*) FROM workspace_runs WHERE flow_id=?',(state['id'],)).fetchone()[0]
+        if used>=state.get('max_runs',12):raise ValueError('남은 실행 횟수가 없어 '+what+' 진행할 수 없습니다. 종료한 뒤 새 협업을 준비하세요.')
+
+    def _send_back(self,state,text,heading):
+        from .parallel_reviews import reset
+        reset(self,state)
+        state.setdefault('revisions',[]).append({'text':text,'created_at':now(),'digest':state.get('verified_digest')})
+        state['revisions']=state['revisions'][-20:]
+        state.update(status='running',stage='code',current_run=None,pending_run=None,review=None,verified_digest=None,
+                     failure_fingerprints=[],feedback=heading+text,error=None)
+        return self._save(state)
+
+    def confirm(self,identifier,data):
+        """The user's own check of the items the AI could not verify.
+
+        All fine: the flow continues as if that stage had passed, and the record keeps who checked what.
+        Any problem: back to implementation with the notes. Valid only for the exact code that was judged.
+        """
+        if set(data)!={'pending','items'} or not isinstance(data['items'],list):raise ValueError('확인 결과를 확인하세요.')
+        with self.lock:
+            state=detail(self.store,identifier);pending=state.get('unverified_pending')
+            if state['status']!='paused' or not pending:raise c.Conflict('직접 확인을 기다리는 단계가 아닙니다.')
+            if data['pending']!=pending['id'] or len(data['items'])!=len(pending['result']['unverified']):raise c.Conflict('확인할 항목이 바뀌었습니다. 화면을 새로고침한 뒤 다시 확인하세요.')
+            items=[]
+            for entry,given in zip(pending['result']['unverified'],data['items']):
+                if not isinstance(given,dict) or set(given)!={'result','note'} or given['result'] not in ('ok','problem') or not isinstance(given['note'],str) or len(given['note'])>2000:
+                    raise ValueError('모든 항목의 확인 결과를 고르세요.')
+                if given['result']=='problem' and not given['note'].strip():raise ValueError('문제가 있는 항목에는 어떤 문제인지 적어 주세요.')
+                items.append(dict(item=entry['item'],result=given['result'],note=given['note'].strip()))
+            problems=[i for i in items if i['result']=='problem']
+            if problems or pending['stage']=='test':self._require_runs(state,'다음 단계를')
+            if capture(runs.detail(self.store,state['parent'])['workspace'])['digest']!=pending['digest']:
+                raise c.Conflict('검수 이후 작업본이 변경되었습니다. 재개해서 다시 검증하세요.')
+            state['confirmations']=(state.get('confirmations',[])+[dict(stage=pending['stage'],digest=pending['digest'],items=items,confirmed_at=now())])[-20:]
+            state.pop('unverified_pending')
+            if problems:
+                return self._send_back(state,'\n'.join('- '+i['item']+': '+i['note'] for i in problems),'사용자 수정 요청 (직접 확인에서 발견한 문제):\n')
+            if pending['stage']=='test':
+                state.update(stage='review',status='running',feedback=pending['result']['summary'],error=None)
+            else:state.update(status='awaiting_approval',review=dict(pending['result'],approved=True,confirmed_by_user=True),error=None)
             return self._save(state)
 
     def diff(self,identifier):

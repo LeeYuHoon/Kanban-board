@@ -41,7 +41,7 @@ def evidence(store,flow_id,release_id):
     if not selected or not manifest.get('trial'):raise ValueError('시험용으로 고정한 해당 도구를 사용한 협업이 아닙니다.')
     attempts=[(a['stage'],executions.detail(store,a['run_id'])) for a in flow['attempts']]
     if not attempts:raise ValueError('실행 근거가 없습니다.')
-    finished=flow['status'] in ('awaiting_approval','applied') and flow.get('review',{}).get('approved') is True
+    finished=flow['status'] in ('awaiting_approval','applied') and flow.get('review',{}).get('approved') is True and not workflows.confirmed(flow)  # comparisons count only what the AI review passed on its own
     validations=[r for stage,r in attempts if stage=='validate']
     reviewed=[r for stage,r in attempts if stage=='review']
     used=[r for stage,r in attempts if stage==selected[0]['role'] and any(s.get('release_id')==release_id for s in json.loads(r.get('manifest_snapshot') or '{}').get('selections',[]))]
