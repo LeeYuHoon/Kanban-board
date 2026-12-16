@@ -14,14 +14,47 @@ from kanban.store import Store
 from kanban.model_catalog import ollama_models
 
 
+def context_check(model, effort):
+    """Long and dense prompts arrive whole. The dense one takes longer than two minutes on an M-series Mac."""
+    import contextlib, io, os
+    from unittest.mock import patch
+    from kanban import ollama_worker as worker
+    secret = 'K' + uuid.uuid4().hex[:8]
+    question = '\nReply with only the secret code stated at the very beginning.'
+    cases = dict(long='The secret code is %s.\n' % secret + '\n'.join('줄 %d: 이것은 채우기 문장입니다.' % i for i in range(1200)) + question,
+                 dense='The secret code is %s.\n' % secret + ' '.join(uuid.uuid4().hex for _ in range(1100)) + question)
+    results = []
+    for name, text in cases.items():
+        sizes, original = [], worker.request
+        def request(path, body, port=11434):
+            if path == '/api/chat': sizes.append(body['options']['num_ctx'])
+            return original(path, body, port)
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory() as folder, patch.object(worker, 'request', request), patch.object(worker.sys, 'stdin', io.StringIO(text)), patch.object(worker.Path, 'cwd', return_value=Path(folder)), contextlib.redirect_stdout(io.StringIO()) as output:
+            error = None
+            try: worker.run(model, effort, 'read')
+            except ValueError as exc: error = str(exc)
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        answer = ''.join(e['item']['text'] for e in events if e.get('item', {}).get('type') == 'agent_message')
+        item = dict(case=name, seconds=round(time.monotonic()-started, 1), contexts=sizes, error=error, answer_chars=len(answer),
+                    secret_found=secret in answer, usage=next((e.get('usage') for e in events if e['type'] == 'turn.completed'), None))
+        results.append(item); print(json.dumps(item, ensure_ascii=False), flush=True)
+    return results
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--model', default='qwen3:4b')
+    parser.add_argument('--context', action='store_true', help='only check long prompts')
     options = parser.parse_args()
     catalog=ollama_models()
     selected=next((m for m in catalog['models'] if m['value']==options.model),None)
     if not selected:raise ValueError('The requested model is not installed.')
     effort='off' if 'off' in selected['efforts'] else selected['efforts'][0]
+
+    if options.context:
+        results=context_check(options.model,effort)
+        return 0 if all(r['error'] is None and r['secret_found'] for r in results) else 1
 
     class Catalog:
         def snapshot(self):

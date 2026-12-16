@@ -1,12 +1,26 @@
 """Ollama agent adapter. Fixed loopback endpoint; bounded, directory-fd file tools."""
 import json
 import os
+import re
+import socket
 from pathlib import Path
 import sys
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from contextlib import contextmanager
 
 LIMIT=1024*1024
+# Ollama cuts a prompt that exceeds the context without an error, and what it drops first are the rules and the goal.
+# So every request states its context, asks for a refusal instead of a cut, and grows the context when needed.
+CONTEXT=16384   # smallest context requested
+LARGEST=262144  # for a model that does not state its limit
+RESERVE=8192    # room kept for the answer, thinking included
+FIRST=1800      # seconds without any output: loading the model and reading a long prompt (a run ends after 30 minutes)
+IDLE=300        # seconds between two pieces of an answer that has started
+
+
+class TooLong(ValueError):
+    """The prompt does not fit; `tokens` is the size Ollama counted, when it says so."""
+    def __init__(self,text,tokens=None):super().__init__(text);self.tokens=tokens
 
 
 def emit(value):
@@ -88,16 +102,95 @@ def schemas(write):
     return result
 
 
+def failure(value):
+    text=str(value.get('error','지원 모델·도구 설정을 확인하세요.'))
+    # Worded differently by the model runner and by Ollama itself.
+    if re.search(r'(exceeds?|longer than) (the )?(available )?context',text):
+        found=re.search(r'\((\d+) tokens\)',text)
+        return TooLong('Ollama 요청 실패: '+text[:400],int(found.group(1)) if found else None)
+    return ValueError('Ollama 요청 실패: '+text[:400])
+
+
 def request(path,body,port=11434):
-    connection=HTTPConnection('127.0.0.1',port,timeout=120)
+    """One answer. With `stream` the pieces are joined, so a slow model is waited for as long as it keeps writing."""
+    stream=bool(body.get('stream'))
+    connection=HTTPConnection('127.0.0.1',port,timeout=FIRST if stream else 120)
     try:
         connection.request('POST',path,json.dumps(body),{'Content-Type':'application/json'})
-        response=connection.getresponse();raw=response.read(4*LIMIT+1)
+        sock=connection.sock
+        response=connection.getresponse()
+        if stream and response.status==200:return joined(response,sock)
+        raw=response.read(4*LIMIT+1)
         if len(raw)>4*LIMIT:raise ValueError('Ollama response too large')
         value=json.loads(raw)
-        if response.status!=200:raise ValueError('Ollama 요청 실패: '+str(value.get('error','지원 모델·도구 설정을 확인하세요.'))[:400])
+        if response.status!=200:raise failure(value)
         return value
+    except socket.timeout:raise ValueError('Ollama 응답이 없어 중단했습니다. 모델 크기와 컴퓨터 상태를 확인한 뒤 다시 실행하세요.') from None
+    except ConnectionRefusedError:raise ValueError('Ollama에 연결하지 못했습니다. Ollama를 실행한 뒤 다시 시도하세요.') from None
+    except (ConnectionError,HTTPException):raise ValueError('Ollama 연결이 응답 도중 끊겼습니다. Ollama 상태를 확인한 뒤 다시 실행하세요.') from None
     finally:connection.close()
+
+
+def joined(response,sock):
+    text={'content':[],'thinking':[]};calls=[];size=0;role='assistant'
+    while True:
+        line=response.readline(4*LIMIT+1);size+=len(line)
+        if size>64*LIMIT or len(line)>4*LIMIT:raise ValueError('Ollama response too large')
+        if not line:raise ValueError('Ollama 완료 응답이 없습니다.')
+        if not line.strip():continue
+        value=json.loads(line)
+        if value.get('error'):raise failure(value)
+        sock.settimeout(IDLE)
+        message=value.get('message')
+        if message is not None and not isinstance(message,dict):raise ValueError('Ollama 응답 형식 오류')
+        for key in text:
+            if (message or {}).get(key):text[key].append(message[key])
+        calls+=(message or {}).get('tool_calls') or [];role=(message or {}).get('role') or role
+        if value.get('done') is True:break
+    message={'role':role,'content':''.join(text['content'])}
+    if text['thinking']:message['thinking']=''.join(text['thinking'])
+    if calls:message['tool_calls']=calls
+    return dict(value,message=message)
+
+
+def estimate(text):
+    """Tokens of a text, on the high side: code and Korean measure 3 to 4 bytes per token."""
+    return len(text.encode('utf-8','replace'))//2
+
+
+def context_length(metadata):
+    values=[v for k,v in (metadata.get('model_info') or {}).items() if k.endswith('.context_length') and type(v) is int and v>0]
+    return values[0] if values else None
+
+
+class Context:
+    """The context size of one run. It only grows: every change makes Ollama load the model again."""
+    def __init__(self,maximum):self.maximum=maximum or LARGEST;self.size=min(CONTEXT,self.maximum);self.used=0
+    def room(self):return max(0,self.maximum-self.used-min(RESERVE,self.maximum//4))
+    def grow(self,tokens):
+        """Make room for `tokens`; False when the model cannot take more than it already has."""
+        before=self.size
+        while self.size<min(tokens,self.maximum):self.size=min(self.size*2,self.maximum)
+        return self.size>before
+    def ask(self,body):
+        """Returns the answer and the tokens of all attempts (None when Ollama did not count them)."""
+        self.grow(self.used+RESERVE);spent=[0,0];cut=0
+        while True:
+            try:value=request('/api/chat',dict(body,options={'num_ctx':self.size},truncate=False,shift=False))
+            except TooLong as exc:
+                if exc.tokens:self.used=exc.tokens
+                if self.grow((exc.tokens or self.size)+RESERVE):continue
+                raise ValueError('입력이 이 모델이 읽을 수 있는 길이(%s토큰)를 넘었습니다. 작업을 나누거나 컨텍스트가 더 큰 모델을 선택하세요.'%format(self.size,',')) from None
+            counts=(value.get('prompt_eval_count'),value.get('eval_count'))
+            known=all(type(n) is int and n>=0 for n in counts)
+            spent=[a+b for a,b in zip(spent,counts)] if known and spent else None
+            if value.get('done_reason')=='length':
+                # The answer ran into the end of the context. A cut answer is never passed on as a finished one.
+                cut+=1
+                if cut<3 and self.grow(self.size*2):continue
+                raise ValueError('답변이 모델의 길이 한도(%s토큰)에서 끊겼습니다. 작업을 나누거나 컨텍스트가 더 큰 모델을 선택하세요.'%format(self.size,','))
+            if known:self.used=sum(counts)
+            return value,spent
 
 
 def run(model,effort,mode,*images):
@@ -117,10 +210,11 @@ def run(model,effort,mode,*images):
     session=Session(config['servers'],Path.cwd(),mode=='write')
     tools.extend(session.schemas)
     try:
-        return agent_loop(model,effort,tools,files,prompt,session,images)
+        return agent_loop(model,effort,tools,files,prompt,session,images,context_length(metadata))
     finally:session.close()
 
-def agent_loop(model,effort,tools,files,prompt,session,images=()):
+def agent_loop(model,effort,tools,files,prompt,session,images=(),maximum=None):
+    context=Context(maximum);context.used=estimate(prompt)+estimate(json.dumps(tools,ensure_ascii=False))+2000*len(images)
     messages=[{'role':'user','content':prompt}]
     if images:
         import base64
@@ -128,11 +222,10 @@ def agent_loop(model,effort,tools,files,prompt,session,images=()):
     usage={'input_tokens':0,'output_tokens':0};usage_known=True
     emit({'type':'thread.started','thread_id':'ollama-local'})
     for step in range(30):
-        body={'model':model,'messages':messages,'tools':tools,'stream':False,'keep_alive':'2m'}
+        body={'model':model,'messages':messages,'tools':tools,'stream':True,'keep_alive':'2m'}
         if effort!='default':body['think']={'on':True,'off':False}.get(effort,effort)
-        value=request('/api/chat',body)
-        counts=(value.get('prompt_eval_count'),value.get('eval_count'))
-        if all(type(n) is int and n>=0 for n in counts):usage['input_tokens']+=counts[0];usage['output_tokens']+=counts[1]
+        value,spent=context.ask(body)
+        if spent:usage['input_tokens']+=spent[0];usage['output_tokens']+=spent[1]
         else:usage_known=False
         if value.get('done') is not True:raise ValueError('Ollama 완료 응답이 없습니다.')
         message=value.get('message')
@@ -147,7 +240,12 @@ def agent_loop(model,effort,tools,files,prompt,session,images=()):
             fn=call.get('function',{});name=fn.get('name');args=fn.get('arguments',{})
             try:result=session.call(name,args) if name in session.calls else files.call(name,args)
             except (OSError,ValueError,TimeoutError) as exc:result={'error':str(exc)[:400]}
-            content=json.dumps(result,ensure_ascii=False)
+            content=json.dumps(result,ensure_ascii=False);room=context.room()
+            if estimate(content)>room:
+                # Answering the model keeps the run alive; sending the file would end it.
+                result={'error':'Result too large for the remaining context (about %d tokens, %d left). Read a smaller file.'%(estimate(content),room)}
+                content=json.dumps(result)
+            context.used+=estimate(content)
             messages.append({'role':'tool','tool_name':name,'content':content})
             emit({'type':'item.completed','item':{'type':'tool_call','name':name,'path':args.get('path') if isinstance(args,dict) else None,'error':result.get('error') if isinstance(result,dict) else None}})
         if len(json.dumps([{k:v for k,v in m.items() if k!='images'} for m in messages]).encode())>4*LIMIT:raise ValueError('인계·도구 출력이 너무 큽니다. 작은 작업으로 나누세요.')
