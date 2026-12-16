@@ -21,7 +21,7 @@ Python 표준 라이브러리 HTTP 서버 / SQLite / HTML·CSS·JavaScript UI.
 Claude Code / Codex 전용 등록 화면, 첫 사용 안내, 프로젝트별 보기, 검색·필터,
 대기 카드 수정, 복제, 보관·해제, 실행 명령·결과 복사, 열린 상세 화면의 자동 갱신.
 모바일에서도 프로젝트 추가와 작업 등록을 지원한다.
-실제 브라우저 클릭 검증 스크립트는 `scripts/browser_smoke.py`,
+실제 브라우저 클릭 검증 스크립트는 `scripts/populated_smoke.cjs`,
 반응형 화면 검증은 `scripts/responsive_smoke.cjs`에 보관한다.
 
 ## 2차: 평소 사용 경로 자동 수집 (구현됨)

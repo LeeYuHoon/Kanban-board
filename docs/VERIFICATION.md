@@ -2,7 +2,7 @@
 ## 2026-11-12 실사용 고도화: 종합 검수·실모델 전체 흐름·직군 분업 연결
 **최신 기준 (이 절이 아래 누적 기록보다 우선한다).**
 - 전체 단위 테스트 **280개 통과** (`python3 -m unittest discover -s tests`, 이전 부분집합과 합산하지 않음). 브라우저 시험 16종 순차 실행 통과: `workflow`·`quota_handoff`·`parallel_review`·`graph_proposal`(신규)·`workspace_ui`·`workspace_planning`·`collaboration`·`execution`·`policy`·`remote_execution`·`remote`·`collection`(20)·`grouping`(10)·`obsidian`(16)·`search`(12)·`responsive`.
-- 시험 실행 방법: 브라우저 시험은 **동시에 여러 개를 띄우면 시간 초과로 실패**하므로 순서대로 실행한다. 사용 중인 Kanban 서버가 있으면 서버 잠금 때문에 수집 계열 시험이 시작되지 않으므로 `HOME=$(mktemp -d) node scripts/<이름>.cjs`로 격리한다. `responsive_smoke`는 `KANBAN_URL`로 격리 서버를 지정한다. `populated_smoke`는 `browser_smoke.py`가 준비한 4311 서버가 필요해 이번에 실행하지 않았다.
+- 시험 실행 방법: 브라우저 시험은 **동시에 여러 개를 띄우면 시간 초과로 실패**하므로 순서대로 실행한다. 사용 중인 Kanban 서버가 있으면 서버 잠금 때문에 수집 계열 시험이 시작되지 않으므로 `HOME=$(mktemp -d) node scripts/<이름>.cjs`로 격리한다. `responsive_smoke`는 `KANBAN_URL`로 격리 서버를 지정한다. `populated_smoke`는 임시 데이터와 자체 서버로 혼자 실행된다(2026-12-16).
 - 오래된 시험 기대값 수정(기능 변경 반영): 자동 협업은 항상 준비 단계를 포함하므로 할당량 이관 실행 수 6→7(단계 구성까지 검증), 미리보기의 새 작업 시작 경로 `#stage/`→`#preparation/`, 연결 표시 `● Main 연결됨`, 제거된 `#new-card` 대신 `#add-project`.
 - **결함 수정 (독립 코드 리뷰 후 코드로 재확인):**
   - 작업본 생성 전에 실패한 실행이 이전 작업본 연결(`parent`)을 덮어써, 재개 시 이전 구현이 사라지고 기준 커밋 변경 확인을 우회하던 문제. 성공했거나 작업본이 있는 실행만 연결한다. 회귀 시험은 수정을 되돌리면 실패함을 확인했다.
@@ -345,17 +345,11 @@ Orca 내장 브라우저는 앱 패널 크기의 영향을 받으므로 정확�
 python3 -m unittest discover -s tests -v
 node --check web/app.js
 
-# 별도 QA 서버 (새 QA DB를 사용해야 함)
-KANBAN_DB=.local/browser-qa.sqlite3 python3 -m kanban serve --port 4311 --no-collect
-# 별도 터미널
-orca tab create --url http://127.0.0.1:4311 --json
-python3 scripts/browser_smoke.py --page RETURNED_BROWSER_PAGE_ID
-
 # Chrome 화면 검증 도구: 앱 실행에는 설치할 필요 없음
 npm install --prefix .local/browser-tools --no-audit --no-fund playwright
 # 기본 빈 작업 공간 서버(4310)가 실행 중인 상태에서
 node scripts/responsive_smoke.cjs
-# 위 브라우저 QA의 테스트 데이터와 4311 서버가 남아 있는 상태에서
+# 임시 데이터와 자체 서버로 실행되므로 준비가 필요 없음
 node scripts/populated_smoke.cjs
 ```
 
@@ -643,3 +637,8 @@ Git에는 테스트 코드와 이 문서만 남기고, QA 데이터와 이미지
 - `remote_execution_smoke` 통과. 바뀐 설정 주소와 대화 탭에 맞게 고쳤고, 256KB가 넘는 붙여넣은 이미지가 별도 프로세스의 원격 수신부로 한 번만 전송되는 것을 추가했다(같은 Mac 안의 모의 원격).
 - `execution_smoke` 통과. 서버 재시작 뒤 실행 권한이 끊긴다고 가정하던 오래된 단언을 현재 동작(권한 유지, 중단된 실행은 자동으로 다시 시작하지 않음)에 맞게 고쳤다.
 - **미검증**: 실제 macOS 클립보드에서 ⌘V로 붙여넣기, 실제 원격 Mac으로 전송, 실제 Ollama 이미지 모델, 실제 모델로 자동 진행 전체를 이미지와 함께 실행.
+
+## 칸반 기록 화면 점검 정리 — 2026-12-16
+
+- `populated_smoke`: Orca와 4311 서버 없이 실행되도록 고쳤다. 앱에서 빠진 카드 작성·수정·명령 복사 확인은 빼고, 현재 기능(상태별 열, 결과 복사, 사용량, HTML 이스케이프, 도구·프로젝트 필터, 보관·복원, 390px)을 확인한다. 복사는 페이지 안에 기록하며 실제 클립보드는 쓰지 않는다. 연속 2회 통과. 빠진 카드 작성 기능을 시험하던 `browser_smoke.py`는 삭제했다.
+- 작업실 서버를 끄고 실행: `collection_smoke`, `grouping_smoke` 10개, `obsidian_smoke` 16개, `search_smoke` 12개 통과.
