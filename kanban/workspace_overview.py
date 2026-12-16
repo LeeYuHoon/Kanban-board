@@ -90,7 +90,7 @@ def classify(boards):
         item = dict(board)
         directory = board['directory']
         if board.get('device_id'):
-            kind, root, exists = 'project', None, None
+            kind, root, exists = 'worktree' if board.get('origin') == 'internal' else 'project', None, None
             for marker in WORKTREE_MARKERS:
                 if marker in directory + '/':
                     kind, root = 'worktree', directory.split(marker)[0]
@@ -119,6 +119,7 @@ def classify(boards):
 
 
 def _enriched(db, archived):
+    internal = {row['id'] for row in db.execute("SELECT id FROM boards WHERE origin='internal'")}
     items = [c.decode(row) for row in db.execute('''SELECT id,board_id,title,goal,roles,status,archived,
         revision,created_at,updated_at FROM collaboration_tasks WHERE archived=?
         ORDER BY created_at DESC,id DESC''', (int(archived),))]
@@ -131,6 +132,9 @@ def _enriched(db, archived):
         if item['graph_status'] == 'cancelled':
             item['graph_status'] = None
         item['phase'] = phase(item)
+        # A sub-task or trial whose own work is finished is applied, checked or given up by its parent.
+        if item['board_id'] in internal and item['phase'] != 'running' and item.get('flow_status') in (None, 'awaiting_approval'):
+            item['phase'] = 'done'
     return items
 
 

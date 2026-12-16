@@ -315,6 +315,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         action=data.get('action')
                         if set(data)=={'id','action'} and action=='start':value=graphs.start(data['id'])
                         elif set(data)=={'id','action'} and action in ('pause','cancel'):value=graphs.pause(data['id'],cancel=action=='cancel')
+                        elif set(data)=={'id','action','result'} and action=='settle':value=graphs.settle(data['id'],data['result'])
                         elif set(data)=={'id','action','node','feedback'} and action=='reassign':value=graphs.reassign(data['id'],data['node'],data['feedback'])
                         elif set(data)=={'id','action','digest'} and action=='apply':value=graphs.apply(data['id'],data['digest'])
                         else:raise ValueError('분업 동작을 확인하세요.')

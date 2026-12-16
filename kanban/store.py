@@ -83,6 +83,11 @@ class Store:
             if 'origin' not in {r['name'] for r in db.execute('PRAGMA table_info(boards)')}:
                 # 'manual' = registered by the user; empty auto-created projects are hidden in the UI.
                 db.execute('ALTER TABLE boards ADD COLUMN origin TEXT')
+            # Work copies that earlier versions registered as if they were the user's projects.
+            state = str(self.path.resolve().parent)
+            for folder in ('graphs', 'trials', 'remote-graphs'):
+                db.execute("UPDATE boards SET origin='internal' WHERE origin='manual' AND substr(directory,1,?)=?",
+                           (len(state) + len(folder) + 2, state + '/' + folder + '/'))
             for table in ('cards', 'session_turns'):
                 if 'activity' not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
                     db.execute(f'ALTER TABLE {table} ADD COLUMN activity TEXT')
@@ -142,7 +147,8 @@ class Store:
             value['directory'] = value['remote_directory']
         return value
 
-    def create_board(self, name, directory):
+    def create_board(self, name, directory, origin='manual'):
+        """'manual' = registered by the user; 'internal' = a work copy of a sub-task or tool trial."""
         if not isinstance(name, str) or not name.strip() or len(name) > 120:
             raise ValueError('프로젝트 이름을 120자 이내로 입력하세요.')
         if not isinstance(directory, str) or not Path(directory).expanduser().is_absolute():
@@ -150,7 +156,7 @@ class Store:
         path = Path(directory).expanduser().resolve()
         if not path.is_dir():
             raise ValueError('존재하는 프로젝트 폴더를 입력하세요.')
-        board = dict(id=uuid.uuid4().hex, name=name.strip(), directory=str(path), created_at=now(), origin='manual')
+        board = dict(id=uuid.uuid4().hex, name=name.strip(), directory=str(path), created_at=now(), origin=origin)
         try:
             with self.connect() as db:
                 db.execute('INSERT INTO boards (id,name,directory,created_at,origin) '

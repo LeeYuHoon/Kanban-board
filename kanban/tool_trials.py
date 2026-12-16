@@ -53,7 +53,7 @@ def prepare(store, flows, data):
         for side,release in zip(('baseline','candidate'),releases):
             workspace=store.path.resolve().parent/'trials'/identifier/side;workspace.parent.mkdir(parents=True,exist_ok=True)
             executions.git(root,'-c','core.hooksPath=/dev/null','worktree','add','--detach',str(workspace),base,timeout=60)
-            trial_board=store.create_board('도구 비교 · '+side,str(workspace))
+            trial_board=store.create_board('도구 비교 · '+side,str(workspace),origin='internal')
             child=c.create(store,dict(id=uuid.uuid4().hex,board_id=trial_board['id'],title=task['title']+' · '+side,goal=task['goal'],roles=task['roles']))
             with store.connect() as db:db.execute('INSERT INTO task_policies VALUES (?,?,?)',(child['id'],json.dumps(policy,ensure_ascii=False),now()))
             task_routing.configure(store,dict(task_id=child['id'],required=[dict(role=data['role'],capability=sorted(common)[0])],preference='quality',combinations={data['role']:combo},allow_delegation=False,trial=True,release_ids=[release['id']]))

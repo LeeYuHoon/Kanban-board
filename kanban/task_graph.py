@@ -8,7 +8,9 @@ import threading
 import time
 import uuid
 from . import collaboration as c, executions as runs, workflows, policies, task_routing
-from .workspace_artifacts import capture, patch_bytes, answers
+from .git_setup import REPORT_FOLDERS
+from .remote_graph import CHILD_GOAL
+from .workspace_artifacts import capture, patch_bytes, answers, settled
 from .validation_worker import arguments
 from .workflows import NO_TESTS_TEXT,no_tests
 from .store import now
@@ -33,7 +35,25 @@ def order(nodes):
     return result
 
 
+def clean(pattern):
+    """'./src' and 'src' name the same place; '.' is the whole project."""
+    while pattern.startswith('./'):pattern=pattern[2:]
+    return '' if pattern=='.' else pattern
+
+
+def covers(pattern,name):
+    """Whether a file is inside an approved entry: a file, a pattern, or a folder with or without '/'."""
+    pattern=clean(pattern)
+    return not pattern or fnmatch.fnmatchcase(name,pattern) or name.startswith(pattern.rstrip('/')+'/')
+
+
+def source_digest(project):
+    """The user's files. Reports this app saved into the project meanwhile are not a change of the source."""
+    return capture(project,exclude=REPORT_FOLDERS)['digest']
+
+
 def overlap(left,right):
+    left,right=[clean(v) for v in left],[clean(v) for v in right]
     for a in left:
         for b in right:
             ap=a.split('*',1)[0].split('?',1)[0];bp=b.split('*',1)[0].split('?',1)[0]
@@ -154,7 +174,7 @@ class Engine:
         from .git_setup import baseline
         base=baseline(root,self.store.path.resolve().parent,lambda _:None)
         identifier=uuid.uuid4().hex
-        state=dict(data,id=identifier,status='ready',order=sequence,project=str(root),base_commit=base,source_digest=capture(root)['digest'],roles=task['roles'],goal=task['goal'],replans=0,started=None,error=None,created_at=now(),updated_at=now())
+        state=dict(data,id=identifier,status='ready',order=sequence,project=str(root),base_commit=base,source_digest=source_digest(root),roles=task['roles'],goal=task['goal'],replans=0,started=None,error=None,created_at=now(),updated_at=now())
         state['nodes']=[dict(n,status='pending',task_id=None,flow_id=None,run_id=None) for n in data['nodes']]
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -177,8 +197,9 @@ class Engine:
         if nodes:
             runs.git(workspace,'-c','core.hooksPath=/dev/null','-c','commit.gpgsign=false','-c','user.name=Workspace','-c','user.email=workspace@local.invalid','commit','--allow-empty','-m','Approved dependency outputs',timeout=20)
     def child(self,state,name,workspace,goal,roles=None):
-        board=self.store.create_board(name,str(workspace))
-        task=c.create(self.store,dict(id=uuid.uuid4().hex,board_id=board['id'],title=name,goal=goal,roles=roles or state['roles']))
+        board=self.store.create_board(name,str(workspace),origin='internal')
+        task=c.create(self.store,dict(id=uuid.uuid4().hex,board_id=board['id'],title=name,goal=goal,roles=roles or state['roles']),goal_limit=CHILD_GOAL)
+        self.track(state,task['id'])
         with self.store.connect() as db:
             db.execute('INSERT INTO task_policies VALUES (?,?,?)',(task['id'],json.dumps(state['policy'],ensure_ascii=False),now()))
             manifest=task_routing.get(self.store,state['task_id'])
@@ -186,6 +207,18 @@ class Engine:
                 manifest=dict(manifest,task_id=task['id'],revision=1)
                 db.execute('INSERT INTO task_manifests VALUES (?,?,?)',(task['id'],json.dumps(manifest,ensure_ascii=False),now()))
         return task
+    def track(self,state,task_id):
+        """Every sub-task this graph ever started, also the ones a repair replaced: their run time counts."""
+        if task_id not in state.setdefault('task_ids',[]):state['task_ids'].append(task_id)
+    def used_seconds(self,state):
+        ids=list({*state.get('task_ids',[]),*[n['task_id'] for n in state['nodes'] if n.get('task_id')]})
+        if not ids:return 0
+        with self.store.connect() as db:rows=db.execute('SELECT created_at,finished_at FROM workspace_runs WHERE task_id IN ('+','.join('?'*len(ids))+')',ids).fetchall()
+        return workflows.busy_seconds(rows)
+    def finished(self,state):
+        """Completed nodes, prerequisites first, so that their patches fit on one another."""
+        by_id={n['id']:n for n in state['nodes']}
+        return [by_id[i] for i in state['order'] if by_id[i]['status']=='done']
     def ancestors(self,state,node):
         by_id={n['id']:n for n in state['nodes']};needed=set()
         def visit(identifier):
@@ -202,7 +235,7 @@ class Engine:
             self.launch_remote(state,node);return
         workspace=self.worktree(state,'node-'+node['id']+'-'+uuid.uuid4().hex[:8])
         seeds=self.ancestors(state,node)
-        if node.get('feedback'):seeds=[n for n in state['nodes'] if n['status']=='done']
+        if node.get('feedback'):seeds=self.finished(state)
         self.seed(workspace,seeds)
         task=self.child(state,node['title'],workspace,node['goal']+'\n수정 범위: '+', '.join(node['files'])+'\n'+node.get('feedback',''),node.get('roles'))
         node.update(task_id=task['id'],flow_id=uuid.uuid4().hex,status='preparing');self.save(state)
@@ -214,10 +247,10 @@ class Engine:
         node['status']='running';self.save(state)
     def launch_remote(self,state,node):
         seeds=self.ancestors(state,node)
-        if node.get('feedback'):seeds=[n for n in state['nodes'] if n['status']=='done']
+        if node.get('feedback'):seeds=self.finished(state)
         data=dict(task_id=node['remote_intent'],base_commit=state['base_commit'],patches=[base64.b64encode(self.node_patch(n)).decode() for n in seeds],title=node['title'],goal=node['goal']+'\n수정 범위: '+', '.join(node['files'])+'\n'+node.get('feedback',''),roles=node.get('roles',state['roles']),policy=state['policy'])
         task=self.gateway.prepare_graph(node['remote_board_id'],data)
-        node.update(task_id=task['id'],status='preparing');self.save(state);self.create_flow(state,node)
+        self.track(state,task['id']);node.update(task_id=task['id'],status='preparing');self.save(state);self.create_flow(state,node)
     def flow(self,node):
         return self.gateway.poll_flow(node['flow_id']) if node.get('remote_board_id') else workflows.detail(self.store,node['flow_id'])
     def flow_action(self,node,action,**kwargs):
@@ -239,7 +272,7 @@ class Engine:
         if exported['flow_id']!=node['flow_id'] or hashlib.sha256(patch).hexdigest()!=exported['sha256']:raise ValueError('원격 변경 해시가 일치하지 않습니다.')
         workspace=self.worktree(state,'remote-output-'+uuid.uuid4().hex[:8])
         seeds=self.ancestors(state,node)
-        if node.get('feedback'):seeds=[n for n in state['nodes'] if n['status']=='done']
+        if node.get('feedback'):seeds=self.finished(state)
         self.seed(workspace,seeds);base=runs.git(workspace,'rev-parse','HEAD')
         if patch:
             import subprocess
@@ -253,13 +286,13 @@ class Engine:
         tracked=subprocess.run(['git','-C',run['workspace'],'diff','--name-only','-z',run['base_commit']],capture_output=True,check=True).stdout.split(b'\0')
         untracked=subprocess.run(['git','-C',run['workspace'],'ls-files','--others','--exclude-standard','-z'],capture_output=True,check=True).stdout.split(b'\0')
         paths=[name.decode('utf-8') for name in tracked+untracked if name]
-        if any(not any(fnmatch.fnmatchcase(name,pattern) for pattern in node['files']) for name in paths):raise ValueError('하위 작업이 승인된 수정 범위를 벗어났습니다: '+node['id'])
+        if any(not any(covers(pattern,name) for pattern in node['files']) for name in paths):raise ValueError('하위 작업이 승인된 수정 범위를 벗어났습니다: '+node['id'])
     def tick(self,identifier):
         with self.lock:
             state=detail(self.store,identifier)
             if state['status'] not in ('running','validating','reviewing'):return
-            if time.time()-state['started']>state['max_seconds']:
-                self.pause(identifier);state=detail(self.store,identifier);state.update(error='분업 전체 시간 예산을 소진했습니다.',budget_exhausted=True);self.save(state);return
+            if self.used_seconds(state)>state['max_seconds']:
+                self.pause(identifier);state=detail(self.store,identifier);state.update(error='분업 전체 실행 시간 예산을 소진했습니다.',budget_exhausted=True);self.save(state);return
             try:
                 if state['status'] in ('validating','reviewing'):
                     if not state.get('integration_run'):
@@ -328,6 +361,11 @@ class Engine:
     def pause(self,identifier,cancel=False):
         with self.lock:
             state=detail(self.store,identifier)
+            if state['status'] in ('applied','cancelled'):return state
+            if state['status'] in ('applying','needs_review'):raise ValueError('반영 상태를 직접 확인하세요.')
+            if not cancel and state['status'] not in ('running','validating','reviewing'):
+                if state['status']=='paused':return state
+                raise ValueError('실행 중인 분업만 일시정지할 수 있습니다. 화면을 새로고침하세요.')
             for node in state['nodes']:
                 if node.get('remote_board_id') and node['status'] in ('running','preparing','preparing_remote') and node.get('flow_id'):
                     device,_=self.gateway.policy_target(node['remote_board_id'])
@@ -339,6 +377,7 @@ class Engine:
                 elif node['status']=='running':
                     flow=self.flow(node)
                     if flow['status'] not in ('cancelled','applied'):self.flow_action(node,'pause',cancel=cancel)
+                elif cancel and node['status']=='done' and not node.get('remote_board_id'):self.flow_action(node,'pause',cancel=True)
             if state.get('integration_run'):
                 run=runs.detail(self.store,state['integration_run'])
                 if run['status'] in runs.ACTIVE:self.runner.stop_run(run['id'])
@@ -376,7 +415,7 @@ class Engine:
     def apply(self,identifier,digest):
         with self.lock:
             state=detail(self.store,identifier);evidence=self.diff(identifier)
-            if evidence['digest']!=digest or capture(state['project'])['digest']!=state['source_digest']:raise c.Conflict('원본 또는 확인한 통합 diff가 변경되었습니다.')
+            if evidence['digest']!=digest or state['source_digest'] not in (source_digest(state['project']),capture(state['project'])['digest']):raise c.Conflict('원본 또는 확인한 통합 diff가 변경되었습니다.')
             import subprocess
             patch=patch_bytes(dict(workspace=state['integration'],base_commit=state['base_commit'],mode='worktree'))
             if hashlib.sha256(patch).hexdigest()!=digest or capture(state['integration'])['digest']!=state['integration_digest']:raise c.Conflict('반영 전에 통합 작업본이 변경되었습니다.')
@@ -388,7 +427,24 @@ class Engine:
                 except subprocess.TimeoutExpired:
                     state.update(status='needs_review',error='반영 완료 여부를 확인하지 못했습니다. 원본을 직접 확인하세요.');return self.save(state)
                 if result.returncode:state.update(status='integration_failed',error='통합 반영에 실패했습니다. 원본을 확인하세요.');return self.save(state)
-            state.update(status='applied');return self.save(state)
+            return self.completed(state)
+    def completed(self,state):
+        # Saved first: the original already has the change, whatever happens while the sub-tasks are closed.
+        state.update(status='applied',error=None);self.save(state)
+        for node in state['nodes']:
+            if not node.get('remote_board_id') and node.get('flow_id'):self.flows.integrated(node['flow_id'])
+        return state
+    def settle(self,identifier,result):
+        """The user's answer after an interrupted apply, checked against the original."""
+        with self.lock:
+            state=detail(self.store,identifier)
+            if state['status']!='needs_review':raise c.Conflict('반영 상태 확인을 기다리는 단계가 아닙니다.')
+            if capture(state['integration'])['digest']!=state['integration_digest']:raise c.Conflict('검수한 통합 작업본이 바뀌었습니다.')
+            patch=patch_bytes(dict(workspace=state['integration'],base_commit=state['base_commit'],mode='worktree'))
+            state['settled']=dict(settled(result,state['project'],patch),settled_at=now())
+            if result=='applied':return self.completed(state)
+            state.update(status='awaiting_apply' if result=='retry' else 'paused',error=None);self.save(state)
+            return state if result=='retry' else self.pause(identifier,cancel=True)
     def start_polling(self):self.thread.start()
     def stop(self):self.stopping.set();self.thread.join(timeout=5) if self.thread.is_alive() else None
     def loop(self):

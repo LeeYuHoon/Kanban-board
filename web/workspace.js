@@ -265,7 +265,7 @@ function paintShell(){
  document.title=(r.page==='home'?'':r.page==='task'?t.title+' · '+trail.at(-1)[0]+' · ':r.page==='project'?trail[1][0]+' · ':trail.map(x=>x[0]).join(' · ')+' · ')+'나의 작업실';
  const count=state.attentionAll?state.attentionAll.length:null;$('#attention-count').textContent=count===null?'–':count;$('#attention-button').classList.toggle('has',!!count);$('#attention-button').setAttribute('aria-label',count===null?'확인이 필요한 작업 · 서버 업데이트 필요':'확인이 필요한 작업 '+count+'건');
  $('#nav-attention').hidden=!count;$('#nav-attention').textContent=count||'';
- const recent=state.projects.filter(p=>state.boards[p.id]?.all||p.origin==='manual').sort((a,b)=>(state.boards[b.id]?.all||0)-(state.boards[a.id]?.all||0)).slice(0,4);
+ const recent=state.projects.filter(p=>p.origin!=='internal'&&(state.boards[p.id]?.all||p.origin==='manual')).sort((a,b)=>(state.boards[b.id]?.all||0)-(state.boards[a.id]?.all||0)).slice(0,4);
  $('#side-projects').innerHTML=recent.length?'<div class="nav-caption">작업 중인 프로젝트</div>'+recent.map(p=>'<a href="/#project/'+esc(p.id)+'"><i class="project-dot"></i><span>'+esc(p.name)+'</span></a>').join(''):'';
  $('#server-notice').hidden=!state.legacy;if(state.legacy)$('#server-notice').textContent='서버 업데이트 필요 · 실행 중인 서버가 이전 버전입니다. 작업 목록·실행·규칙 등 기존 기능은 그대로 쓸 수 있지만 상태 집계, 프로젝트·작업본 구분, 내가 할 일, 최근 활동, 검증 기준, 저장 공간은 서버를 다시 시작해야 표시됩니다.';
 }

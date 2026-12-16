@@ -9,11 +9,11 @@ MAX_FILES = 2000
 MAX_BYTES = 32 * 1024 * 1024
 
 
-def capture(workspace):
-    """Hash tracked and nonignored files, including deletions; never follow symlinks."""
+def capture(workspace, exclude=()):
+    """Hash tracked and nonignored files, including deletions; never follow symlinks. `exclude` names top folders."""
     root = Path(workspace).resolve(strict=True)
     proc = subprocess.run(['git','-C',str(root),'ls-files','-z','--cached','--others','--exclude-standard'],capture_output=True,timeout=15,check=True)
-    names = sorted(set(os.fsdecode(p) for p in proc.stdout.split(b'\0') if p))
+    names = sorted(name for name in set(os.fsdecode(p) for p in proc.stdout.split(b'\0') if p) if name.split('/')[0] not in exclude)
     if len(names) > MAX_FILES:
         raise ValueError('작업본 파일이 2,000개를 넘습니다. 작은 프로젝트로 나누세요.')
     records, total = {}, 0
@@ -107,6 +107,24 @@ def patch_bytes(run):
         if len(result)>8*1024*1024:raise ValueError('변경 내용이 8MB를 넘습니다. 작업 폴더에서 직접 확인하세요.')
     if len(result)>8*1024*1024:raise ValueError('변경 내용이 8MB를 넘습니다.')
     return result
+
+
+def arrived(project, patch):
+    """After an interrupted apply: 'applied', 'absent', or 'partial' when the original shows neither clearly."""
+    def fits(*extra):
+        return subprocess.run(['git','-C',str(project),'apply','--check',*extra,'-'],input=patch,capture_output=True,timeout=30).returncode==0
+    if not patch:return 'partial'
+    return 'applied' if fits('-R') else 'absent' if fits() else 'partial'
+
+
+def settled(result, project, patch):
+    """Check the user's answer about an interrupted apply against the original; returns the record to keep."""
+    from .collaboration import Conflict
+    if result not in ('applied','retry','cancelled'):raise ValueError('반영 상태를 선택하세요.')
+    found=arrived(project,patch)
+    if result=='applied' and found=='absent':raise Conflict('원본에 이 변경이 없습니다. 다시 반영하거나 반영하지 않고 종료하세요.')
+    if result=='retry' and found!='absent':raise Conflict('원본에 이 변경이 이미 있거나 일부만 남아 있습니다. 원본을 확인해 되돌린 뒤 다시 시도하거나, 반영됨으로 표시하세요.')
+    return dict(result=result,found=found)
 
 
 def run_diff(store, identifier):

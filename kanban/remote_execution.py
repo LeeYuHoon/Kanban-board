@@ -146,7 +146,7 @@ class Service:
             if op=='execution-graph-export':
                 from .remote_graph import export
                 return export(self,request['id'])
-            if op=='execution-projects':return {'projects':[b for b in self.store.boards() if not b.get('device_id')]}
+            if op=='execution-projects':return {'projects':[b for b in self.store.boards() if not b.get('device_id') and b.get('origin')!='internal']}
             if op=='execution-configure':return self.runner.configure(request['settings'])
             if op=='execution-flow-create':
                 task=self._task(request['task']);data=dict(request['flow'],revision=task['revision'])
@@ -282,13 +282,14 @@ class Gateway:
         if not board or not board['device_id']:raise ValueError('원격 프로젝트를 선택하세요.')
         return board['device_id'],board['directory'].rsplit('/',1)[-1]
     def prepare_graph(self,board_id,data):
+        from .remote_graph import CHILD_GOAL
         device,remote_board=self.policy_target(board_id)
         result=self._call(device,'execution-graph-prepare',data=dict(data,board_id=remote_board))
         board=result['board'];remote_task=result['task'];local_board=remote_id(device,board['id'])
         with self.store.connect() as db:
-            db.execute("INSERT OR IGNORE INTO boards(id,name,directory,created_at,origin,device_id,remote_directory) VALUES (?,?,?,?,'manual',?,?)",(local_board,board['name'],'remote://'+device+'/'+board['id'],board['created_at'],device,board['directory']))
+            db.execute("INSERT OR IGNORE INTO boards(id,name,directory,created_at,origin,device_id,remote_directory) VALUES (?,?,?,?,'internal',?,?)",(local_board,board['name'],'remote://'+device+'/'+board['id'],board['created_at'],device,board['directory']))
             exists=db.execute('SELECT 1 FROM collaboration_tasks WHERE id=?',(remote_task['id'],)).fetchone()
-        if not exists:c.create(self.store,dict(id=remote_task['id'],board_id=local_board,title=remote_task['title'],goal=remote_task['goal'],roles=remote_task['roles']))
+        if not exists:c.create(self.store,dict(id=remote_task['id'],board_id=local_board,title=remote_task['title'],goal=remote_task['goal'],roles=remote_task['roles']),goal_limit=CHILD_GOAL)
         with self.store.connect() as db:db.execute('INSERT OR IGNORE INTO task_policies VALUES (?,?,?)',(remote_task['id'],json.dumps(data['policy'],ensure_ascii=False),now()))
         return c.detail(self.store,remote_task['id'])
     def policy_current(self,board_id):

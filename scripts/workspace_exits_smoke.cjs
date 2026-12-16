@@ -64,6 +64,26 @@ await step('가져온 규칙 초안을 버리면 새 작업이 다시 실행됨'
  await page.waitForFunction(()=>document.querySelector('#policy-panel [role=status]')?.textContent.includes('초안을 버렸습니다'));
  assert.equal(await page.locator('#policy-discard').count(),0);assert.equal((await json('execution/policies?board='+board.id)).body.pending_draft,false);
 });
+await step('분업 통합 반영이 끊겨도 정리할 수 있고 하위 작업본은 프로젝트로 보이지 않음',async()=>{
+ execFileSync('git',['-C',board.directory,'stash','--include-untracked']); // the temporary project, back to before the first task
+ const roles=(await json('collaboration/tasks/'+task.id)).body.roles,parent=(await json('collaboration/tasks','POST',{id:id(),board_id:board.id,title:'분업 작업',goal:'ANSWER를 42로 바꾼다',roles})).body;
+ const validation=['python3','-m','unittest','test_app'],made=await json('execution/graph-create','POST',{task_id:parent.id,nodes:[{id:'a',title:'하위 작업 A',goal:'ANSWER를 42로 바꾼다',files:['.'],depends_on:[],validation}],validation,max_parallel:1,max_replans:0,max_seconds:600});
+ assert.equal(made.status,200,JSON.stringify(made.body));const graph=async()=>(await json('execution/graphs?task='+parent.id)).body.graphs[0];
+ assert.equal((await json('execution/graph-action','POST',{id:made.body.id,action:'start'})).status,200);let state;
+ for(let i=0;i<400;i++){state=await graph();if(!['running','validating','reviewing'].includes(state.status))break;const node=state.nodes[0];if(node.flow_id&&node.task_id){const child=(await json('execution/flows?task='+node.task_id)).body.flows?.[0];if(child?.status==='awaiting_plan')await json('execution/flow-action/'+child.id,'POST',{action:'plan',revision:child.plan_revision,text:child.plan,approve:true});}await page.waitForTimeout(150);}
+ assert.equal(state.status,'awaiting_apply',state.error);
+ const child=(await json('collaboration/tasks/'+state.nodes[0].task_id)).body,projects=(await json('collaboration/projects')).body.projects;assert.equal(projects.find(p=>p.id===child.board_id).kind,'worktree');
+ execFileSync('python3',['-c',"import json,sqlite3,sys\ndb=sqlite3.connect(sys.argv[1],timeout=20)\nd=json.loads(db.execute('SELECT document FROM task_graphs WHERE id=?',(sys.argv[2],)).fetchone()[0])\nd.update(status='needs_review',error='반영 완료 여부를 확인하지 못했습니다.')\ndb.execute('UPDATE task_graphs SET document=? WHERE id=?',(json.dumps(d,ensure_ascii=False),sys.argv[2]))\ndb.commit()",database,state.id]);
+ await page.goto(base+'/#task/'+parent.id+'/graph');await page.reload();await ready();const buttons=page.locator('[data-graph-action=settle]');await buttons.first().waitFor();
+ assert.equal(await buttons.count(),3);assert.equal(await page.locator('[data-graph-action=cancel]').count(),0);
+ assert.equal(await page.locator('#task-status').textContent(),'반영 상태 확인 필요');assert.ok(!/하위 작업 A|분업 통합 검증/.test(await page.locator('#side-projects').textContent()));
+ if(shots)await page.screenshot({path:path.join(out,'graph.png'),fullPage:true});
+ const press=async label=>{const [response]=await Promise.all([page.waitForResponse(r=>r.url().includes('/execution/graph-action')),buttons.filter({hasText:label}).click()]);return response.status();};
+ assert.equal(await press('원본에 반영됨'),409);assert.equal(await press('다시 반영 준비'),200);
+ await page.click('[data-graph-action=diff]');await page.click('[data-graph-action=apply]');await page.waitForFunction(()=>document.querySelector('[data-graph] h3')?.textContent==='전체 반영 완료');
+ assert.equal((await graph()).status,'applied');assert.match(fs.readFileSync(path.join(board.directory,'app.py'),'utf8'),/42/);
+ assert.equal((await json('execution/flows?task='+state.nodes[0].task_id)).body.flows[0].status,'applied');
+});
 await step('콘솔·페이지 오류 없음',async()=>{assert.equal(errors.join('\n'),'');});
 }catch(e){results.push(['FAIL','실행 중단',e.message]);console.error(e);if(stderr)console.error(stderr.slice(-2000));}
 finally{await browser?.close();await stop();fs.rmSync(temp,{recursive:true,force:true});

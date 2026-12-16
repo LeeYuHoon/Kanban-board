@@ -155,12 +155,13 @@ def listing(store, archived=False, offset=0):
     return {'tasks': items, 'total': total, 'next_offset': offset + len(items) if offset + len(items) < total else None}
 
 
-def create(store, data):
+def create(store, data, goal_limit=10000):
+    """`goal_limit` is larger for sub-tasks, whose goal also carries the file scope and repair feedback."""
     if set(data) != {'id', 'board_id', 'title', 'goal', 'roles'}:
         raise ValueError('협업 생성 요청이 올바르지 않습니다.')
     task_id = identifier(data['id'])
     board_id = text(data['board_id'], '프로젝트', 128)
-    title, goal = text(data['title'], '작업 이름', 120), text(data['goal'], '목표', 10000)
+    title, goal = text(data['title'], '작업 이름', 120), text(data['goal'], '목표', goal_limit)
     assigned = roles(data['roles'])
     payload = json.dumps(dict(board_id=board_id, title=title, goal=goal, roles=assigned), sort_keys=True)
     stamp = now()

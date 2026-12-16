@@ -11,13 +11,14 @@ from .store import now
 from .workspace_artifacts import capture, patch_bytes
 
 MAX_PATCH=128*1024
+CHILD_GOAL=24000  # a node goal, its file scope and the feedback of a repair
 
 
 def prepare(service,data):
     fields={'task_id','board_id','base_commit','patches','title','goal','roles','policy'}
     if set(data)!=fields:raise ValueError('원격 분업 준비 항목 오류')
     identifier=c.identifier(data['task_id']);c.identifier(data['board_id']);c.roles(data['roles'])
-    c.text(data['title'],'하위 작업',120);c.text(data['goal'],'목표',10000)
+    c.text(data['title'],'하위 작업',120);c.text(data['goal'],'목표',CHILD_GOAL)
     if not isinstance(data['base_commit'],str) or not re.fullmatch('[0-9a-f]{40,64}',data['base_commit']):raise ValueError('원격 Git 기준점 오류')
     if not isinstance(data['patches'],list) or len(data['patches'])>8:raise ValueError('선행 변경 목록 오류')
     patches=[]
@@ -51,8 +52,8 @@ def prepare(service,data):
         result=subprocess.run(['git','-C',str(workspace),'apply','--index','-'],input=patch,capture_output=True,timeout=20)
         if result.returncode:raise ValueError('원격 선행 변경 통합 충돌')
     if patches:runs.git(workspace,'-c','core.hooksPath=/dev/null','-c','commit.gpgsign=false','-c','user.name=Workspace','-c','user.email=workspace@local.invalid','commit','--allow-empty','-m','Approved dependency outputs')
-    board=service.store.create_board(data['title'],str(workspace))
-    task=c.create(service.store,dict(id=identifier,board_id=board['id'],title=data['title'],goal=data['goal'],roles=data['roles']))
+    board=service.store.create_board(data['title'],str(workspace),origin='internal')
+    task=c.create(service.store,dict(id=identifier,board_id=board['id'],title=data['title'],goal=data['goal'],roles=data['roles']),goal_limit=CHILD_GOAL)
     with service.store.connect() as db:
         db.execute('INSERT INTO task_policies VALUES (?,?,?)',(identifier,json.dumps(policy,ensure_ascii=False),now()))
         state=dict(status='ready',board=board,task=task)

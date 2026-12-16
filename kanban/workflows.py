@@ -13,7 +13,7 @@ import uuid
 from . import browser_check, collaboration as c, executions as runs
 from .git_setup import UNTOUCHED
 from .store import now
-from .workspace_artifacts import capture, protected_tests, protected_rules, answers, patch_bytes
+from .workspace_artifacts import capture, protected_tests, protected_rules, answers, patch_bytes, settled
 from .validation_worker import arguments
 
 STAGES=('preparation','plan','code','validate','browser','test','review')
@@ -511,18 +511,22 @@ class Engine:
 
     def settle(self,identifier,data):
         """The user's answer after an interrupted apply. Checked against the original before it is recorded."""
-        if set(data)!={'result'} or data['result'] not in ('applied','retry','cancelled'):raise ValueError('반영 상태를 선택하세요.')
+        if set(data)!={'result'}:raise ValueError('반영 상태를 선택하세요.')
         with self.lock:
             state=detail(self.store,identifier)
             if state['status']!='needs_review':raise c.Conflict('반영 상태 확인을 기다리는 단계가 아닙니다.')
             project=runs.detail(self.store,state['parent'])['project'];patch=state.get('patch_file')
-            fits=lambda *extra:bool(patch) and Path(patch).is_file() and subprocess.run(['git','-C',project,'apply','--check',*extra,patch],capture_output=True,timeout=30).returncode==0
-            found='applied' if fits('-R') else 'absent' if fits() else 'partial'
-            if data['result']=='applied' and found=='absent':raise c.Conflict('원본에 이 변경이 없습니다. 다시 반영하거나 반영하지 않고 종료하세요.')
-            if data['result']=='retry' and found!='absent':raise c.Conflict('원본에 이 변경이 이미 있거나 일부만 남아 있습니다. 원본을 확인해 되돌린 뒤 다시 시도하거나, 반영됨으로 표시하세요.')
-            state['settled']=dict(result=data['result'],found=found,settled_at=now())
+            record=settled(data['result'],project,Path(patch).read_bytes() if patch and Path(patch).is_file() else b'')
+            state['settled']=dict(record,settled_at=now())
             state.update(status={'retry':'awaiting_approval'}.get(data['result'],data['result']),error=None if data['result']!='cancelled' else '반영 상태를 확인한 뒤 사용자가 종료했습니다.')
             return self._save(state)
+
+    def integrated(self,identifier):
+        """The parent task applied this sub-task's change together with the others."""
+        with self.lock:
+            state=detail(self.store,identifier)
+            if state['status']=='awaiting_approval':state.update(status='applied',error='분업 통합 변경으로 원본에 반영했습니다.');self._save(state)
+            return state
 
     def _send_back(self,state,text,heading):
         from .parallel_reviews import reset

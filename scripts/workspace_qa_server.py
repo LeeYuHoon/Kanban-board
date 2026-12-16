@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tests.test_workflows import FLOW_FAKE  # noqa: E402
-from kanban import capabilities, collaboration as c, executions as r, model_catalog as m, tool_registry  # noqa: E402
+from kanban import capabilities, collaboration as c, executions as r, model_catalog as m, task_graph, tool_registry  # noqa: E402
 from kanban.execution_auth import Access  # noqa: E402
 from kanban.notifications import Notifier  # noqa: E402
 from kanban.server import Server, handler  # noqa: E402
@@ -113,6 +113,8 @@ def main():
     runner = r.Manager(store, models)
     flows = Engine(store, runner)
     flows.start_polling()
+    graphs = task_graph.Engine(store, runner, flows)
+    graphs.start_polling()
     access = Access(root / 'access.json')
     class Shown:   # records what would be shown; no notification app is built or opened
         def build(self):
@@ -123,7 +125,7 @@ def main():
                 stream.writelines(json.dumps(message, ensure_ascii=False) + '\n' for message in messages)
     notifier = Notifier(store, 0, app=Shown(), interval=.2)
     notifier.start()
-    server = Server(('127.0.0.1', 0), handler(store, models=models, runner=runner, access=access, flows=flows, research=researcher, notifier=notifier))
+    server = Server(('127.0.0.1', 0), handler(store, models=models, runner=runner, access=access, flows=flows, graphs=graphs, research=researcher, notifier=notifier))
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     print('READY ' + str(server.server_address[1]) + ' ' + task['id'], flush=True)
     try:
@@ -133,6 +135,7 @@ def main():
     finally:
         notifier.stop()
         researcher.stop()
+        graphs.stop()
         flows.stop()
         runner.stop()
         models.stop()

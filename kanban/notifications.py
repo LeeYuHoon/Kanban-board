@@ -77,6 +77,7 @@ def waiting(store):
     found = {}
     with store.connect() as db:
         boards = {row['id']: row['name'] for row in db.execute('SELECT id,name FROM boards')}
+        internal = {row['id'] for row in db.execute("SELECT id FROM boards WHERE origin='internal'")}
         tasks = {row['id']: row for row in db.execute('SELECT id,board_id,title FROM collaboration_tasks WHERE archived=0')}
 
         def add(key, task, title, body, tab=''):
@@ -100,8 +101,8 @@ def waiting(store):
             status = flow.get('status')
             if task_id not in tasks or status not in FLOW or flow.get('error') == STOPPED:
                 continue
-            if status == 'awaiting_approval' and task_id in children:
-                continue  # the parent task integrates it
+            if status == 'awaiting_approval' and (task_id in children or tasks[task_id]['board_id'] in internal):
+                continue  # the parent task or the tool trial takes it from here
             title, body = FLOW[status]
             if status == 'paused' and flow.get('questions_pending'):
                 title, body = 'AI가 질문했습니다', '답변하면 설계를 시작합니다.'
