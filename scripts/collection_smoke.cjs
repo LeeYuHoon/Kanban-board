@@ -49,7 +49,7 @@ function passed(label){checks.push(label);console.log('PASS '+label);}
   browser=await chromium.launch({headless:true,executablePath:process.env.KANBAN_CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(url);await page.locator('.running .task').waitFor();
+  await page.goto(url + '/kanban');await page.locator('.running .task').waitFor();
   assert.equal(await page.locator('.task').count(),2);
   assert.equal(await page.locator('#projects .project').count(),1);
   assert.equal(await page.locator('.auto-label').count(),2);

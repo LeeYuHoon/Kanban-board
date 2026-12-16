@@ -83,12 +83,45 @@ class Store:
             if 'origin' not in {r['name'] for r in db.execute('PRAGMA table_info(boards)')}:
                 # 'manual' = registered by the user; empty auto-created projects are hidden in the UI.
                 db.execute('ALTER TABLE boards ADD COLUMN origin TEXT')
+            # Work copies that earlier versions registered as if they were the user's projects.
+            state = str(self.path.resolve().parent)
+            for folder in ('graphs', 'trials', 'remote-graphs'):
+                db.execute("UPDATE boards SET origin='internal' WHERE origin='manual' AND substr(directory,1,?)=?",
+                           (len(state) + len(folder) + 2, state + '/' + folder + '/'))
             for table in ('cards', 'session_turns'):
                 if 'activity' not in {r['name'] for r in db.execute(f'PRAGMA table_info({table})')}:
                     db.execute(f'ALTER TABLE {table} ADD COLUMN activity TEXT')
             db.execute('CREATE UNIQUE INDEX IF NOT EXISTS cards_source_key ON cards(source_key)')
             from .sync import migrate
             migrate(db)
+            from .collaboration import migrate as migrate_collaboration
+            migrate_collaboration(db)
+            from .executions import migrate as migrate_executions
+            migrate_executions(db)
+            from .workflows import migrate as migrate_workflows
+            migrate_workflows(db)
+            from .policies import migrate as migrate_policies
+            migrate_policies(db)
+            from .tool_registry import migrate as migrate_tools
+            migrate_tools(db)
+            from .task_routing import migrate as migrate_routing
+            migrate_routing(db)
+            from .discovery import migrate as migrate_discovery
+            migrate_discovery(db)
+            from .candidate_assessment import migrate as migrate_assessments
+            migrate_assessments(db)
+            from .tool_trials import migrate as migrate_trials
+            migrate_trials(db)
+            from .evaluations import migrate as migrate_evaluations
+            migrate_evaluations(db)
+            from .terminals import migrate as migrate_terminals
+            migrate_terminals(db)
+            from .task_graph import migrate as migrate_graphs
+            migrate_graphs(db)
+            from .project_manager import migrate as migrate_project_manager
+            migrate_project_manager(db)
+            from .research import migrate as migrate_research
+            migrate_research(db)
         os.chmod(self.path, 0o600)
 
     @contextmanager
@@ -114,7 +147,8 @@ class Store:
             value['directory'] = value['remote_directory']
         return value
 
-    def create_board(self, name, directory):
+    def create_board(self, name, directory, origin='manual'):
+        """'manual' = registered by the user; 'internal' = a work copy of a sub-task or tool trial."""
         if not isinstance(name, str) or not name.strip() or len(name) > 120:
             raise ValueError('프로젝트 이름을 120자 이내로 입력하세요.')
         if not isinstance(directory, str) or not Path(directory).expanduser().is_absolute():
@@ -122,7 +156,7 @@ class Store:
         path = Path(directory).expanduser().resolve()
         if not path.is_dir():
             raise ValueError('존재하는 프로젝트 폴더를 입력하세요.')
-        board = dict(id=uuid.uuid4().hex, name=name.strip(), directory=str(path), created_at=now(), origin='manual')
+        board = dict(id=uuid.uuid4().hex, name=name.strip(), directory=str(path), created_at=now(), origin=origin)
         try:
             with self.connect() as db:
                 db.execute('INSERT INTO boards (id,name,directory,created_at,origin) '

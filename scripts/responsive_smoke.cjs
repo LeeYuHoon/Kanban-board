@@ -16,8 +16,8 @@ fs.mkdirSync(output, {recursive: true});
   try {
     for (const width of [1440, 1024, 768, 390, 360]) {
       await page.setViewportSize({width, height: 1000});
-      await page.goto('http://127.0.0.1:31229');
-      await page.getByText('● 로컬 연결됨', {exact: true}).waitFor();
+      await page.goto((process.env.KANBAN_URL || 'http://127.0.0.1:31229') + '/kanban');
+      await page.getByText('● Main 연결됨', {exact: true}).waitFor();
       assert.equal(await page.evaluate(() => innerWidth), width);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await page.locator('#add-project').click();
@@ -34,17 +34,17 @@ fs.mkdirSync(output, {recursive: true});
     }
     // Verify empty-board keyboard access and an offline -> reconnect transition.
     await page.setViewportSize({width: 1440, height: 1000});
-    await page.locator('#new-card').click();
+    await page.locator('#add-project').click();
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('dialog[open]').count(), 0);
     checks.push('Escape closes dialog');
     await page.route('**/api/state', route => route.abort('failed'));
     await page.getByText('○ 연결 끊김', {exact: true}).waitFor({timeout: 15000});
-    assert(await page.locator('#new-card').isDisabled());
+    assert(await page.locator('#add-project').isDisabled());
     assert(await page.locator('#error').isVisible());
     await page.unroute('**/api/state');
-    await page.getByText('● 로컬 연결됨', {exact: true}).waitFor({timeout: 15000});
-    assert(await page.locator('#new-card').isEnabled());
+    await page.getByText('● Main 연결됨', {exact: true}).waitFor({timeout: 15000});
+    assert(await page.locator('#add-project').isEnabled());
     checks.push('Connection failure and automatic recovery');
     assert.deepEqual(errors, []);
     checks.push('No browser JavaScript errors');

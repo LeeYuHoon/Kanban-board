@@ -174,7 +174,7 @@ def install(mode=None, alias=None):
         raise ValueError('sudo 없이 ./kanban install을 실행하세요. 등록 단계에서만 관리자 확인을 받습니다.')
     check_legacy_processes()
     if mode is None:
-        print('설치 유형을 선택하세요.\n  1. 메인 — 로컬·원격 로그와 화면\n  2. 원격 전용 — 로그 수집·보관만 실행')
+        print('설치 유형을 선택하세요.\n  1. 메인 — 로컬·원격 로그와 화면\n  2. 원격 전용 — 로그 수집·보관 / 허용 후 AI 실행')
         choice = input('선택 [1/2]: ').strip()
         mode = {'1': 'main', '2': 'collector'}.get(choice)
     if mode not in ('main', 'collector'):

@@ -8,14 +8,13 @@ const root = path.resolve(__dirname, '..');
 const out = path.join(root, '.local', 'remote-qa'); fs.mkdirSync(out, {recursive: true});
 const code = `
 import signal, threading
-from http.server import ThreadingHTTPServer
 from tests.test_remote_transport import TransportTests
 from tests.test_remote_sync import session
-from kanban.server import handler
+from kanban.server import Server, handler
 fixture = TransportTests(); fixture.setUp()
 session(fixture.main, 'Main only request')
 session(fixture.source, 'Remote only request')
-server = ThreadingHTTPServer(('127.0.0.1', 0), handler(fixture.main, remote=fixture.manager))
+server = Server(('127.0.0.1', 0), handler(fixture.main, remote=fixture.manager))
 fixture.manager.start()
 def stop(*_): raise KeyboardInterrupt
 signal.signal(signal.SIGTERM,stop)
@@ -40,7 +39,7 @@ let browser, server, output = '';
     browser = await chromium.launch({headless:true, executablePath:process.env.KANBAN_CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
     const page = await browser.newPage({viewport:{width:1440,height:1000}});
     const errors = []; page.on('pageerror', e => errors.push(e.message));
-    await page.goto(url);
+    await page.goto(url + '/kanban');
     await page.locator('#board .task .device-label', {hasText:'Main'}).waitFor();
     await page.locator('#open-remotes').click();
     await page.locator('#remote-load').click();

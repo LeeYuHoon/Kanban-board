@@ -46,6 +46,34 @@ class UpdateBackupTests(unittest.TestCase):
             backup(self.root / 'missing.sqlite3', target)
         self.assertFalse(target.exists())
 
+    def test_collaboration_loss_blocks_success_validation(self):
+        from kanban.store import Store
+        from kanban import collaboration
+        store = Store(self.root / 'workspace.sqlite3')
+        board = store.create_board('test', str(self.root))
+        collaboration.create(store, dict(id='a'*32, board_id=board['id'], title='test', goal='goal',
+                                         roles=collaboration.DEFAULT_ROLES))
+        target = self.root / 'pre-update-20260101-000000.sqlite3.ABC123'
+        backup(store.path, target)
+        with store.connect() as db:
+            db.execute('DELETE FROM collaboration_events')
+            db.execute('DELETE FROM collaboration_tasks')
+        with self.assertRaisesRegex(ValueError, '협업 데이터 수가 줄었습니다'):
+            verify_and_protect(store.path, target)
+        self.assertTrue(target.exists())
+
+    def test_workflow_loss_blocks_update_even_when_cards_and_tasks_survive(self):
+        from kanban.store import Store
+        from kanban import collaboration
+        store=Store(self.root/'workflow.sqlite3')
+        board=store.create_board('QA',str(self.root))
+        task=collaboration.create(store,dict(id='b'*32,board_id=board['id'],title='QA',goal='goal',roles=collaboration.DEFAULT_ROLES))
+        with store.connect() as db:
+            db.execute('INSERT INTO workspace_flows VALUES (?,?,?,?,?,?)',('c'*32,task['id'],'paused','{}','{}','2026-11-10'))
+        target=self.root/'before.sqlite3';backup(store.path,target)
+        with store.connect() as db:db.execute('DELETE FROM workspace_flows')
+        with self.assertRaisesRegex(ValueError,'workspace_flows'):verify_and_protect(store.path,target)
+
     def test_card_loss_blocks_success_validation(self):
         target = self.root / 'pre-update-20260101-000000.sqlite3.ABC123'
         backup(self.source, target)

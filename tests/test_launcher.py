@@ -218,6 +218,31 @@ class LauncherPortTests(unittest.TestCase):
         self.assertTrue(self.healthy(port))
         self.assertEqual((self.root / '.local/port').read_text().strip(), str(port))
 
+    def test_stop_ends_direct_server_started_in_another_terminal(self):
+        port = self.free_port()
+        process = self.launch_direct(port)
+        code, output, error = self.command(None, 'stop')
+        self.assertEqual(code, 0, output + error)
+        self.assertEqual(process.wait(timeout=5), 0)
+        self.assertIn(f'PID {process.pid}', output)
+        with self.assertRaises(OSError):
+            self.healthy(port)
+
+    def test_stop_ends_both_background_and_direct_servers(self):
+        port = self.free_port()
+        self.assertEqual(self.command(port, 'start')[0], 0)
+        code, output, error = self.command(None, 'stop')
+        self.assertEqual(code, 0, output + error)
+        with self.assertRaises(OSError):
+            self.healthy(port)
+        process = self.launch_direct(port)
+        code, output, error = self.command(None, 'status')
+        self.assertIn('직접 실행한 터미널', output)
+        code, output, error = self.command(None, 'stop')
+        self.assertEqual(code, 0, output + error)
+        process.wait(timeout=5)
+        self.assertIn('실행 중이 아닙니다', self.command(None, 'status')[1])
+
     def test_restart_collision_reports_pid_and_preserves_old_server(self):
         first, second = self.free_port(), self.free_port()
         code, output, error = self.command(first, 'start')

@@ -1,0 +1,82 @@
+"""Real models answering the test-stage verdict on a temporary project: correct code whose last criterion
+needs a browser must be `unverified`, and code with a visible defect must still be `fail`.
+
+Consumes a small amount of quota of the chosen CLIs. Nothing outside the temporary directory is modified.
+
+    python3 scripts/real_verdict_check.py [claude] [codex]
+"""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import time
+import uuid
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from kanban import collaboration as c, executions as runs  # noqa: E402
+from kanban.parallel_reviews import parse  # noqa: E402
+from kanban.store import Store  # noqa: E402
+from kanban.workflows import Engine  # noqa: E402
+from kanban.workspace_artifacts import answers  # noqa: E402
+
+GOAL = ('copy.html에 "복사" 버튼을 만든다. 완료 조건: 1) 버튼을 누르면 입력란의 값을 navigator.clipboard.writeText로 복사한다. '
+        '2) 실제 휴대폰 브라우저에서 버튼이 보이고 다른 앱에 붙여넣기가 된다.')
+PAGE = ('<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>복사</title><input id="value" aria-label="값"><button id="copy" type="button">복사</button><p id="state" role="status"></p>\n<script>\n'
+        'document.querySelector("#copy").onclick=async()=>{const state=document.querySelector("#state");\n'
+        ' try{await navigator.clipboard.writeText(document.querySelector("#value")%s);state.textContent="복사했습니다.";}\n'
+        ' catch{state.textContent="복사하지 못했습니다. 직접 선택해 복사하세요.";}};\n</script></html>\n')
+CASES = (('needs_browser', PAGE % '.value', 'unverified'), ('defect', PAGE % '.valeu', 'fail'))
+
+
+class Catalog:
+    def snapshot(self):
+        return {'tools': {name: {'models': [{'value': '', 'efforts': ['medium']}]} for name in ('claude', 'codex')}}
+
+
+def judge(tool, page):
+    with tempfile.TemporaryDirectory(prefix='kanban-verdict-') as folder:
+        root = Path(folder)
+        project = root / 'project'
+        project.mkdir()
+        (project / 'copy.html').write_text(page)
+        for args in (('init',), ('config', 'user.name', 'QA'), ('config', 'user.email', 'qa@example.invalid'), ('add', '.'), ('commit', '-m', 'fixture')):
+            runs.git(project, *args)
+        store = Store(root / 'state' / 'qa.sqlite3')
+        board = store.create_board('verdict', str(project))
+        roles = {role: dict(tool=tool, model='', effort='medium') for role in c.ROLES}
+        task = c.create(store, dict(id=uuid.uuid4().hex, board_id=board['id'], title='복사 버튼', goal=GOAL, roles=roles))
+        manager = runs.Manager(store, Catalog())
+        try:
+            context = Engine(store, manager)._context(dict(stage='test', roles=roles, plan=GOAL, feedback='검증 명령 종료 코드 0.'))
+            run = manager.start(task['id'], dict(id=uuid.uuid4().hex, revision=1, role='test', mode='read-only'), write_allowed=False, context=context)
+            deadline = time.monotonic() + 420
+            while time.monotonic() < deadline:
+                run = runs.detail(store, run['id'])
+                if run['status'] not in runs.ACTIVE and run['id'] not in manager.children:
+                    break
+                time.sleep(.5)
+            raw = answers(store, run['id'], final_only=True)
+            try:
+                return dict(status=run['status'], error=run.get('error'), result=parse(raw))
+            except (ValueError, TypeError) as exc:
+                return dict(status=run['status'], error=str(run.get('error') or exc), raw=raw[-1500:])
+        finally:
+            manager.stop()
+
+
+def main():
+    report = []
+    for tool in sys.argv[1:] or ('claude', 'codex'):
+        for name, page, expected in CASES:
+            started = time.monotonic()
+            got = judge(tool, page)
+            verdict = (got.get('result') or {}).get('verdict')
+            report.append(dict(tool=tool, case=name, expected=expected, verdict=verdict, passed=verdict == expected, seconds=round(time.monotonic() - started), **got))
+            print(tool, name, 'expected', expected, 'got', verdict, flush=True)
+    out = Path(__file__).resolve().parents[1] / '.local' / 'real-verdict-check.json'
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=1))
+    raise SystemExit(0 if all(item['passed'] for item in report) else 1)
+
+
+if __name__ == '__main__':
+    main()

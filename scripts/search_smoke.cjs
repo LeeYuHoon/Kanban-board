@@ -60,7 +60,7 @@ async function stopServer() { if (!server || server.exitCode !== null) return; c
     const waitTasks = n => page.waitForFunction(count => !document.querySelector('#board').hidden && document.querySelectorAll('#board .task').length === count, n, {timeout: 8000});
     // Wait for the results of the current query (not the previous one still on screen).
     const settle = q => page.waitForFunction(text => { const t = document.querySelector('#search-count').textContent; return t.includes(text) && t.includes('카드') && !t.includes('검색 중'); }, `‘${q}’`, {timeout: 8000});
-    await page.goto(url); await tasks().first().waitFor();
+    await page.goto(url + '/kanban'); await tasks().first().waitFor();
     assert.equal(await tasks().count(), 2);
     const input = await page.locator('#search').boundingBox(), icon = await page.locator('.search-icon').boundingBox();
     assert(icon.x > input.x + input.width - 40, 'magnifier sits at the right end');
