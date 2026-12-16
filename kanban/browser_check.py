@@ -5,8 +5,8 @@ debugging port is opened. Chrome runs inside sandbox-exec and can reach exactly 
 check serves. The internet, other local ports, the user's files and the user's Chrome profile are out of
 reach, whatever the page under test tries to do.
 
-Only what is certainly broken fails the check: the page does not load, an uncaught script error, or an
-empty screen. Everything else is written down for the test and review AI to judge.
+Only what is certainly broken fails the check: the page does not load, an uncaught script error (also after
+pressing a control, see browser_clicks), or an empty screen. Everything else is written down for the test and review AI to judge.
 """
 import base64
 import functools
@@ -36,7 +36,8 @@ LABEL = dict(desktop='데스크톱 1440px', mobile='모바일 390px')
 MAX_PAGES = 5
 MAX_NOTES = 12
 MAX_COPY = 300 * 1024 * 1024
-SHOT = re.compile(r'[0-9]-(desktop|mobile)\.jpg')
+CLICK_SECONDS = 120   # for pressing controls on all pages together
+SHOT = re.compile(r'[0-9]-(desktop|mobile|click-[0-9])\.jpg')
 
 
 class Environment(ValueError):
@@ -49,10 +50,13 @@ def chrome():
 
 
 def config(value):
-    """Validated {'paths': [...], 'command': None | [...]}, or None when the check is off."""
+    """Validated {'paths': [...], 'command': None | [...]}, or None when the check is off.
+
+    Controls are pressed too unless 'clicks' is False; it is only kept when it is, so older settings stay valid.
+    """
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) != {'paths', 'command'} or not isinstance(value['paths'], list):
+    if not isinstance(value, dict) or set(value) - {'clicks'} != {'paths', 'command'} or not isinstance(value['paths'], list) or type(value.get('clicks', True)) is not bool:
         raise ValueError('브라우저 확인 설정을 확인하세요.')
     paths = value['paths']
     if len(paths) > MAX_PAGES:
@@ -66,7 +70,7 @@ def config(value):
         if isinstance(command, list) and command and command[0] in ('gradle', './gradlew'):
             raise ValueError('Gradle 서버는 브라우저 확인을 지원하지 않습니다.')
         command = arguments(command)
-    return dict(paths=list(dict.fromkeys(paths)), command=command)
+    return dict(paths=list(dict.fromkeys(paths)), command=command, **({} if value.get('clicks', True) else {'clicks': False}))
 
 
 def require():
@@ -110,7 +114,8 @@ def images(store, run):
     report = current(workflows.detail(store, run['flow_id']))
     if not report:
         return []
-    found = [folder(store, report['run_id']) / page['screenshot'] for page in report['pages'] if page.get('screenshot')]
+    names = [item['screenshot'] for page in report['pages'] for item in [page] + page.get('clicks', []) if item.get('screenshot')]
+    found = [folder(store, report['run_id']) / name for name in names]
     return [str(path) for path in found if path.is_file()]
 
 
@@ -127,6 +132,11 @@ def describe(report):
         lines += ['  참고: ' + text for text in page['notes']]
         if page.get('screenshot'):
             lines.append('  캡처: ' + page['screenshot'])
+        if 'clicks' in page:
+            lines.append('  클릭: %s%s' % ('위에서 아래 순서로 %d개를 이어서 눌렀습니다.' % len(page['clicks']) if page['clicks'] else '누를 수 있는 버튼이나 탭을 찾지 못했습니다.',
+                                          ' 누르지 않은 것 %d개.' % page['clicks_left'] if page.get('clicks_left') else ''))
+            lines += ['    %d. %s%s → %s%s' % (number, '(새로 연 화면) ' if click['fresh'] else '', clip(click['label'], 80), click['result'], ' · 캡처: ' + click['screenshot'] if click.get('screenshot') else '')
+                      for number, click in enumerate(page['clicks'], 1)]
     if report.get('server_output'):
         lines += ['서버 출력:', report['server_output'][-2000:]]
     return '\n'.join(lines) + '\n'
@@ -140,8 +150,11 @@ def context(store, state):
     if any(page.get('screenshot') for page in report['pages']):
         text += '캡처 폴더: ' + str(folder(store, report['run_id'])) + '\n'
         text += '캡처 이미지를 직접 보고 배치·글자 잘림·겹침·한글 표시를 판단하세요. 이미지를 볼 수 없다면 본 것처럼 쓰지 마세요.\n'
-    return text + ('이 결과로 확인된 항목(화면 표시, 모바일 폭, 스크립트 오류)은 확인하지 못한 항목으로 보고하지 마세요. '
-                   '클릭·입력 같은 조작과 외부 서비스는 이 검사에서 실행하지 않았습니다.\n')
+    text += '이 결과로 확인된 항목(화면 표시, 모바일 폭, 스크립트 오류)은 확인하지 못한 항목으로 보고하지 마세요. '
+    if any(page.get('clicks') for page in report['pages']):
+        return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
+                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. 글자 입력, 끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
+    return text + '클릭·입력 같은 조작과 외부 서비스는 이 검사에서 실행하지 않았습니다.\n'
 
 
 # ---- what to open ----
@@ -203,7 +216,9 @@ def browser_profile(temporary, port):
             + '(allow network-outbound (remote ip "localhost:%d")) ' % port
             + '(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders")) '
             + '(allow file-read-data %s%s) ' % (own, ' ' + quoted(Path(chrome()).parents[2]) if chrome().startswith('/Users') else '')
-            + '(deny file-write*) (allow file-write* %s (literal "/dev/null"))' % own)
+            + '(deny file-write*) (allow file-write* %s (literal "/dev/null")) ' % own
+            # A copy button under test must not replace what the user has on the clipboard.
+            + '(deny mach-lookup (global-name "com.apple.pasteboard.1"))')
 
 
 class Server:
@@ -350,7 +365,7 @@ class Chrome:
         self.events.append(message)
         if message['method'] == 'Page.javascriptDialogOpening':   # alert() would block the page for good
             self.number += 1
-            os.write(self.out, json.dumps(dict(id=self.number, method='Page.handleJavaScriptDialog', sessionId=message['sessionId'], params=dict(accept=False))).encode() + b'\0')
+            os.write(self.out, json.dumps(dict(id=self.number, method='Page.handleJavaScriptDialog', sessionId=message['sessionId'], params=dict(accept=message['params'].get('type') == 'beforeunload'))).encode() + b'\0')
 
     def wait(self, method, seconds):
         deadline = time.monotonic() + seconds
@@ -400,6 +415,16 @@ broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth&&(i.getAttribu
 viewport:!!document.querySelector('meta[name=viewport]'),height:Math.max(root.scrollHeight,document.body?.scrollHeight||0)};})()'''
 
 
+def measuring(mobile):
+    return MEASURE.replace('__MOBILE__', 'true' if mobile else 'false')
+
+
+def hidden_text(item):
+    return '%s 영역 %s에 %dpx가 가려져 캡처에 보이지 않습니다: “%s”부터. %s' % (
+        '안쪽 스크롤' if item['scroll'] else '넘침을 자르는', clip(item['name'], 80), item['size'], clip(item['text'], 60),
+        '더 있다는 것을 사용자가 알 수 있는지 확인하세요.' if item['scroll'] else '스크롤로도 볼 수 없으니 의도한 것인지 확인하세요.')
+
+
 def clip(text, limit=400):
     text = ' '.join(str(text).split())
     return text[:limit] + ('…' if len(text) > limit else '')
@@ -424,7 +449,7 @@ def inspect(browser, origin, path, viewport, target):
         elif not browser.wait('Page.loadEventFired', 15):
             page['notes'].append('15초 안에 페이지 로딩이 끝나지 않았습니다.')
         browser.drain(1)
-        measured = browser.call('Runtime.evaluate', session, seconds=10, expression=MEASURE.replace('__MOBILE__', 'true' if mobile else 'false'), returnByValue=True)['result'].get('value')
+        measured = browser.call('Runtime.evaluate', session, seconds=10, expression=measuring(mobile), returnByValue=True)['result'].get('value')
         if not page['problems']:
             size = min(4000, max(height, (measured or {}).get('height') or height))
             data = browser.call('Page.captureScreenshot', session, seconds=20, format='jpeg', quality=75, captureBeyondViewport=True,
@@ -481,10 +506,7 @@ def inspect(browser, origin, path, viewport, target):
             errors.append('화면이 비어 있습니다.')
         if measured['overflow'] > 1:
             page['notes'].append('가로로 %dpx 넘칩니다: %s' % (measured['overflow'], clip(', '.join(measured['wide']) or '요소 확인 필요')))
-        for item in measured['hidden']:
-            page['notes'].append('%s 영역 %s에 %dpx가 가려져 캡처에 보이지 않습니다: “%s”부터. %s' % (
-                '안쪽 스크롤' if item['scroll'] else '넘침을 자르는', clip(item['name'], 80), item['size'], clip(item['text'], 60),
-                '더 있다는 것을 사용자가 알 수 있는지 확인하세요.' if item['scroll'] else '스크롤로도 볼 수 없으니 의도한 것인지 확인하세요.'))
+        page['notes'] += [hidden_text(item) for item in measured['hidden']]
         if measured['broken']:
             page['notes'].append('깨진 이미지: ' + clip(', '.join(measured['broken'])))
         if mobile and not measured['viewport']:
@@ -504,6 +526,30 @@ def inspect(browser, origin, path, viewport, target):
         if isinstance(exc, Environment):
             raise
     return page
+
+
+def press(browser, port, report, paths, out, own_server):
+    """Press the controls of every page that opened, after all captures: a press may change what a server shows."""
+    from . import browser_clicks
+    deadline = time.monotonic() + CLICK_SECONDS
+    for index, path in enumerate(paths):
+        page = next(page for page in report['pages'] if page['path'] == path and page['viewport'] == 'desktop')
+        if page['problems']:
+            continue
+        left = deadline - time.monotonic()
+        if left < 5:
+            page['notes'].append('시간 제한으로 이 화면의 클릭은 확인하지 않았습니다.')
+            continue
+        try:
+            found = browser_clicks.explore(browser, 'http://127.0.0.1:%d' % port, path, out, index, own_server, min(left, browser_clicks.SECONDS))
+        except (TimeoutError, ValueError) as exc:
+            if isinstance(exc, Environment):
+                raise
+            page['notes'].append('클릭 확인을 마치지 못했습니다: ' + clip(str(exc), 200))
+            continue
+        page.update(clicks=found['clicks'], clicks_left=found['left'])
+        page['problems'] += found['problems']
+        page['notes'] += found['notes']
 
 
 def check(workspace, base, settings, out):
@@ -529,6 +575,8 @@ def check(workspace, base, settings, out):
                 for index, path in enumerate(paths):
                     for viewport in VIEWPORTS:
                         report['pages'].append(inspect(browser, 'http://127.0.0.1:%d' % server.port, path, viewport, out / ('%d-%s.jpg' % (index, viewport[0]))))
+                if settings.get('clicks', True):
+                    press(browser, server.port, report, paths, out, bool(settings['command']))
             report['server_output'] = server.output()
         finally:
             if browser:

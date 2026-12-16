@@ -560,6 +560,8 @@ a.button:hover{border-color:#6c816e;background:#293b2e}
 .browser-page b{overflow-wrap:anywhere}
 .browser-page .tag{flex:none}
 .browser-page ul{margin:0;padding-left:18px;overflow-wrap:anywhere;font-size:13px}
+.browser-page ol{margin:6px 0 0;padding-left:24px;display:grid;gap:8px;overflow-wrap:anywhere;font-size:13px}
+.browser-fields .browser-check{display:flex}
 .browser-shot{display:block;height:260px;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#fff}
 .browser-shot img{display:block;max-width:100%;margin:0 auto}
 .browser-check,.flow-question .check{white-space:normal;align-items:flex-start;margin:10px 0}

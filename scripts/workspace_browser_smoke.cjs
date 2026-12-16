@@ -17,7 +17,7 @@ const id=()=>[...Array(32)].map(()=>Math.floor(Math.random()*16).toString(16)).j
 await start();
 // The stand-in writes a page: broken the first time, fixed once it is told what the browser saw.
 for(const name of ['codex','claude']){const file=path.join(temp,'bin',name),text=fs.readFileSync(file,'utf8');
- const changed=text.replace("if '--print' in sys.argv:",()=>"page='<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>복사 화면</title><body style=\"font:20px sans-serif\"><h1>복사 화면</h1><div id=\"wide\" style=\"width:700px;background:#cde\">넓은 표</div>'\nif '구현 담당' in prompt:pathlib.Path('index.html').write_text(page+('' if '스크립트 오류' in prompt else '<script>notDefined()</script>'))\nif '--print' in sys.argv:");
+ const changed=text.replace("if '--print' in sys.argv:",()=>"page='<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>복사 화면</title><body style=\"font:20px sans-serif\"><h1>복사 화면</h1><div id=\"wide\" style=\"width:700px;background:#cde\">넓은 표</div><button onclick=\"this.after(1,2);navigator.clipboard.writeText(document.title)\">제목 복사</button>'\nif '구현 담당' in prompt:pathlib.Path('index.html').write_text(page+('' if '스크립트 오류' in prompt else '<script>notDefined()</script>'))\nif '--print' in sys.argv:");
  assert.notEqual(changed,text);fs.writeFileSync(file,changed);}
 browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 const context=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true}),page=await context.newPage(),errors=[];
@@ -40,6 +40,9 @@ await step('프로젝트 검증 기준에 브라우저 확인을 저장하면 �
  await page.locator('#verify-form [name=browser-paths]').fill('');await page.click('#verify-form [type=submit]');
  await page.waitForFunction(()=>document.querySelector('#verify-form')?.textContent.includes('저장된 프로젝트 기준'));
  await page.reload();await ready();await page.waitForSelector('#verify-form [name=browser-on]');assert.ok(await page.locator('#verify-form [name=browser-on]').isChecked());
+ const saveClicks=async on=>{await page.locator('#verify-form [name=browser-clicks]').setChecked(on);await page.click('#verify-form [type=submit]');for(let i=0;i<50;i++){const b=(await json('collaboration/project-settings?board='+board.id)).body.browser;if((b.clicks!==false)===on)return;await new Promise(r=>setTimeout(r,100));}throw new Error('click setting was not saved');};
+ assert.ok(await page.locator('#verify-form [name=browser-clicks]').isChecked());await saveClicks(false);
+ await page.reload();await ready();await page.waitForSelector('#verify-form [name=browser-clicks]');assert.equal(await page.locator('#verify-form [name=browser-clicks]').isChecked(),false);await saveClicks(true);
  assert.deepEqual((await json('collaboration/project-settings?board='+board.id)).body.browser,{paths:[],command:null});
 });
 await step('새 자동 진행에 프로젝트 기본값이 채워지고 함께 시작됨',async()=>{
@@ -67,6 +70,12 @@ await step('변경·검증에 두 크기의 캡처와 참고 사항이 보임',a
  if(shots)await page.screenshot({path:path.join(out,'review.png'),fullPage:true});
  const run=(await current()).browser.run_id;
  for(const name of ['report.json','../report.json','0-mobile.jpg%2F..%2Freport.json'])assert.equal((await json('execution/browser-shot?run='+run+'&name='+name).catch(()=>({status:400}))).status,400);
+});
+await step('버튼을 눌러 본 결과가 목록으로 보임',async()=>{
+ const clicks=page.locator('.browser-clicks');assert.equal(await clicks.count(),1);
+ assert.match(await clicks.locator('summary').textContent(),/눌러 본 결과 1개/);await clicks.locator('summary').click();
+ assert.match(await clicks.locator('li').textContent(),/제목 복사복사한 내용 1줄, 5자: “복사 화면”/);
+ if(shots)await page.screenshot({path:path.join(out,'clicks.png'),fullPage:true});
 });
 await step('390px에서 가로로 넘치지 않음',async()=>{
  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);

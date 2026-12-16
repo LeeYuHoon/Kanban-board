@@ -614,3 +614,14 @@ Git에는 테스트 코드와 이 문서만 남기고, QA 데이터와 이미지
 - `python3 -m unittest discover -s tests`: 448개 통과. `workspace_browser_smoke` 7개, `workspace_confirm_smoke` 7개, `workspace_reports_smoke` 10개, `workspace_app_smoke` 36개, `workflow_smoke` 통과.
 - 재현: 그 결과물에 문제의 높이 제한을 되돌리면 가려진 행을 알리고, 수정본에서는 알리지 않는다.
 - **미검증**: pytest·node·cargo·go·swift·jest·vitest는 출력 예시로만 확인했다. 바뀐 안내 문구를 받은 실제 모델의 판정은 확인하지 않았다. 첫 화면에 보이지 않는 탭 안의 내용은 감지하지 못한다.
+
+## 클릭 확인 — 2026-12-16
+
+- 구현: `kanban/browser_clicks.py`. 화면 측정과 캡처를 모두 마친 뒤 같은 Chrome에서 실제 마우스 입력으로 누른다. 눌러서 새로 나타난 버튼도 이어서 누르고, 다른 창에 가려지면 화면을 새로 열어 다시 찾아간다.
+- 한도: 화면당 40개·60초, 전체 120초, 반복되는 버튼은 8개. 넘으면 누르지 않은 수를 표시한다.
+- 안전: 프로젝트 서버는 사본에서 실행하므로 삭제 버튼을 눌러도 검증한 작업본은 바뀌지 않는다. 샌드박스에서 macOS 클립보드 접근을 막았고, 검사 전후 클립보드 변경 횟수가 같음을 테스트로 확인한다.
+- 판정: 누른 뒤의 처리되지 않은 스크립트 오류, 응답 없음, 프로젝트 서버의 HTTP 5xx 화면만 실패다. 서버 없이 연 화면의 요청 실패와 외부 주소 차단으로 생긴 오류는 참고 사항이다.
+- `python3 -m unittest discover -s tests`: 453개 통과. `workspace_browser_smoke` 8개, `workspace_confirm_smoke` 7개, `workspace_reports_smoke` 10개, `workspace_app_smoke` 36개, `workflow_smoke` 통과.
+- 실제 모델(`scripts/real_click_check.py`, 각 1회): Claude Code와 Codex 모두 올바른 복사 화면은 직접 확인 요청 없이 통과, 열 순서를 바꾼 화면은 복사 기록을 근거로 실패로 판정했다.
+- 재현: 같은 실제 프로젝트의 결과물에서 17개를 눌러 탭 5개의 내용과 17행 × 11열 복사를 기록했다. 문제의 높이 제한을 되돌리면 처음 보이지 않는 탭의 가려진 행도 알린다.
+- **미검증**: 실제 작업실의 전체 흐름과 원격 Mac에서의 클릭 확인, 로그인이 필요한 앱. 선택 칸 조합을 모두 시험하지는 않는다.

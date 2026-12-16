@@ -1,6 +1,7 @@
 """The browser check with the really installed Chrome. No model is called."""
 import http.server
 from pathlib import Path
+import subprocess
 import sys
 import threading
 import unittest
@@ -21,9 +22,11 @@ class ConfigTests(unittest.TestCase):
         self.assertIsNone(b.config(None))
         self.assertEqual(b.config(dict(paths=['/a', '/a', '/b?x=1#y'], command=None))['paths'], ['/a', '/b?x=1#y'])
         self.assertEqual(b.config(dict(paths=[], command=['python3', 'app.py', '{port}']))['command'][0], 'python3')
+        self.assertEqual(b.config(dict(paths=[], command=None, clicks=True)), AUTO, 'on is the default, so saved settings keep their shape')
+        self.assertEqual(b.config(dict(paths=[], command=None, clicks=False)), dict(AUTO, clicks=False))
         for bad in ({}, dict(paths=[]), dict(paths='/', command=None), dict(paths=['index.html'], command=None), dict(paths=['//evil.example'], command=None),
                     dict(paths=['http://evil.example/'], command=None), dict(paths=['/a b'], command=None), dict(paths=['/'] * 6, command=None), dict(paths=[3], command=None),
-                    dict(paths=[], command=['rm', '-rf']), dict(paths=[], command=[]), dict(paths=[], command=['gradle', 'run']), dict(paths=[], command=None, x=1)):
+                    dict(paths=[], command=['rm', '-rf']), dict(paths=[], command=[]), dict(paths=[], command=['gradle', 'run']), dict(paths=[], command=None, x=1), dict(paths=[], command=None, clicks='no')):
             with self.assertRaises(ValueError, msg=str(bad)):
                 b.config(bad)
 
@@ -123,8 +126,70 @@ class BrowserTests(unittest.TestCase):
                 '<details><summary>더 보기</summary><div style="height:30px;overflow:auto"><p style="height:200px">가</p><p>나</p></div></details>'
                 '<textarea style="height:30px">' + '줄\n' * 30 + '</textarea>'
                 '<div style="width:200px;height:60px;overflow:hidden"><p>보임</p><div style="height:300px;background:#eee"></div></div>')
-        for shown in self.check(self.site(index_html=page))['pages']:
+        for shown in self.check(self.site(index_html=page), dict(AUTO, clicks=False))['pages']:
             self.assertEqual(shown['notes'], [])
+
+    def pressed(self, body, settings=AUTO, **files):
+        report = self.check(self.site(index_html=HEAD % 'x' + body, **files), settings)
+        page = report['pages'][0]
+        return report, page, {click['label']: click['result'] for click in page['clicks']}
+
+    def test_controls_are_pressed_and_their_effect_is_recorded(self):
+        count = ['osascript', '-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount']
+        clipboard = subprocess.run(count, capture_output=True).stdout
+        report, page, done = self.pressed("""
+<button onclick="navigator.clipboard.writeText('가\\t나\\n다\\t라')">새 방식 복사</button>
+<textarea id=t>옛 방식 내용</textarea><button onclick="t.select();document.execCommand('copy')">옛 방식 복사</button>
+<button role=tab onclick="box.innerHTML='<p>둘째 탭</p><p>표</p><p>끝</p><button onclick=&quot;this.after(`안쪽 동작`)&quot;>안쪽</button>'">탭</button><div id=box>첫째 탭</div>
+<button onclick="alert('저장됨')">알림</button><button onclick="confirm('지울까요?')||this.after('취소됨')">삭제</button>
+<button disabled onclick="boom()">꺼진 버튼</button><button onclick="">빈 버튼</button>
+<label><input type=checkbox>동의</label><select aria-label="정렬"><option>이름</option><option>날짜</option></select>
+<details><summary>더 보기</summary><p>펼친 내용</p></details>
+<form action="/other.html"><input required><button>보내기</button></form>
+<button onclick="location.href='/other.html'">이동</button><button onclick="window.open('/other.html')">새 창</button><button onclick="print()">인쇄</button>
+<button onclick="d.showModal()">창 열기</button><dialog id=d><p>창 내용</p></dialog><button onclick="this.after('마지막 동작')">마지막</button>""", other_html=HEAD % '다른' + '<p>다른 화면</p>')
+        self.assertTrue(report['passed'], report)
+        self.assertEqual(subprocess.run(count, capture_output=True).stdout, clipboard, "the user's clipboard is untouched")
+        for label, text in {'새 방식 복사': '복사한 내용 2줄 × 2열(탭 구분): “가 | 나 ⏎ 다 | 라”', '옛 방식 복사': '“옛 방식 내용”', '탭': '새로 보임: “둘째 탭”', '안쪽': '안쪽 동작',
+                            '알림': '알림 창 “저장됨”', '삭제': '확인 창 “지울까요?” (취소로 답함)', '빈 버튼': '눈에 띄는 반응 없음', '동의': '켜짐', '정렬': '“날짜” 선택', '더 보기': '펼친 내용',
+                            '보내기': '필수 입력이 비어 있어', '이동': '이동: /other.html', '새 창': '새 창 열기: /other.html', '인쇄': '인쇄 창 열기', '창 열기': '창 내용', '마지막': '마지막 동작'}.items():
+            self.assertIn(text, done.get(label, '(누르지 않음)'), label)
+        self.assertNotIn('꺼진 버튼', done)
+        self.assertTrue(next(c for c in page['clicks'] if c['label'] == '마지막')['fresh'], 'the open dialog covered it, so the page was opened again')
+        shots = [c['screenshot'] for c in page['clicks'] if c['screenshot']]
+        self.assertEqual((self.out / shots[0]).read_bytes()[:3], b'\xff\xd8\xff')
+        self.assertTrue(b.SHOT.fullmatch(shots[0]))
+        self.assertNotIn('clicks', report['pages'][1])
+
+    def test_breakage_after_a_press_fails_and_names_the_control(self):
+        report, page, done = self.pressed('<button onclick="notThere()">저장</button><button onclick="this.after(`됨`)">다음</button><button onclick="for(;;);">멈춤</button>')
+        self.assertFalse(report['passed'])
+        self.assertEqual(len(page['problems']), 2, page['problems'])
+        self.assertIn('“저장” 버튼 누른 뒤 처리되지 않은 스크립트 오류: ReferenceError: notThere', page['problems'][0])
+        self.assertIn('“멈춤” 버튼 누른 뒤 페이지가 응답하지 않습니다', page['problems'][1])
+        self.assertIn('새로 보임', done['다음'], 'one broken button does not stop the rest')
+        self.assertIn('“저장” 버튼', b.describe(report))
+
+    def test_what_a_press_cannot_prove_is_only_noted(self):
+        rows = ''.join('<p style="height:40px;margin:0">행 %d</p>' % i for i in range(1, 6))
+        report, page, done = self.pressed("""<button onclick="fetch('/api/items').then(r=>r.json())">불러오기</button>
+<button onclick="box.style.display=''">목록</button><div id=box style="display:none;height:120px;overflow:auto">%s</div><button onclick="setTimeout(()=>document.body.style.width='2000px')">넓히기</button>
+<button onclick="import('https://cdn.example.com/x.js')">외부</button>""" % rows)
+        self.assertEqual(page['problems'], [])
+        notes = '\n'.join(page['notes'])
+        for text in ('“불러오기” 버튼 누른 뒤 오류 (이 검사에는 서버가 없어', '“목록” 버튼 누른 뒤 안쪽 스크롤 영역 div#box', '“넓히기” 버튼 누른 뒤 가로로', '“외부” 버튼 누르면 외부 주소를 사용합니다'):
+            self.assertIn(text, notes)
+
+    def test_presses_are_bounded_and_can_be_turned_off(self):
+        many = ''.join('<p><button onclick="this.after(1)">행 %d</button></p>' % i for i in range(30)) + '<a href="#x" onclick="this.after(2)">다른 종류</a>'
+        report, page, done = self.pressed(many)
+        self.assertEqual((len(done), page['clicks_left']), (9, 22))
+        self.assertIn('다른 종류', done)
+        report, page, done = self.pressed('<div>' + ''.join('<button onclick="this.after(1)">칸 %d</button>' % i for i in range(30)) + '</div>')
+        self.assertEqual((len(done), page['clicks_left']), (20, 10), 'buttons side by side are usually different, so more of them are pressed')
+        report = self.check(self.site(index_html=HEAD % 'x' + '<button onclick="boom()">저장</button>'), dict(AUTO, clicks=False))
+        self.assertTrue(report['passed'])
+        self.assertNotIn('clicks', report['pages'][0])
 
     def test_the_page_cannot_reach_the_internet_or_other_local_servers(self):
         hits = []
@@ -149,6 +214,21 @@ class BrowserTests(unittest.TestCase):
         self.assertIn('https://cdn.example.com/lib.js', notes)
         self.assertIn(local, notes)
         self.assertIn('lib is not defined', notes)
+
+    def test_presses_on_a_project_server_only_change_its_copy(self):
+        app = ('import http.server,os,sys\nclass H(http.server.BaseHTTPRequestHandler):\n'
+               ' def send(s,code,text):\n  s.send_response(code);s.send_header("Content-Type","text/html; charset=utf-8");s.end_headers();s.wfile.write(text.encode())\n'
+               ' def do_GET(s):\n  if s.path.startswith("/broken"):return s.send(500,"고장")\n  s.send(200,"<title>서버</title><p>파일 "+("있음" if os.path.exists("data.txt") else "없음")+"</p><form method=post action=/delete><button>모두 지우기</button></form><form action=/broken><button>고장 화면</button></form>")\n'
+               ' def do_POST(s):\n  os.remove("data.txt") if os.path.exists("data.txt") else None;s.do_GET()\n def log_message(s,*a):pass\n'
+               'http.server.HTTPServer(("127.0.0.1",int(sys.argv[1])),H).serve_forever()\n')
+        folder = self.site(**{'app.py': app, 'data.txt': '중요'})
+        report = self.check(folder, dict(paths=[], command=['python3', 'app.py', '{port}']))
+        page = report['pages'][0]
+        self.assertEqual([c['label'] for c in page['clicks']], ['모두 지우기', '고장 화면'])
+        self.assertIn('이동: /delete', page['clicks'][0]['result'])
+        self.assertTrue((folder / 'data.txt').exists(), 'the verified work copy keeps its file')
+        self.assertEqual(len(page['problems']), 1, page)
+        self.assertIn('“고장 화면” 버튼 누른 뒤 페이지가 열리지 않습니다: /broken', page['problems'][0])
 
     def test_hidden_and_outside_files_are_not_served(self):
         folder = self.site(index_html=HEAD % 'x' + '<p>글</p>', **{'.env': 'SECRET'})
