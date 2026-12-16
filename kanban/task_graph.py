@@ -16,6 +16,9 @@ from .workflows import NO_TESTS_TEXT,no_tests
 from .store import now
 
 
+CHILD_RUNS=20  # a plan and four rounds of implement, validate, test and review; the graph itself bounds the run time
+
+
 def migrate(db):
     db.execute('CREATE TABLE IF NOT EXISTS task_graphs(id TEXT PRIMARY KEY,task_id TEXT NOT NULL,document TEXT NOT NULL,updated_at TEXT NOT NULL)')
 
@@ -242,8 +245,8 @@ class Engine:
         self.create_flow(state,node)
     def create_flow(self,state,node):
         creator=self.gateway if node.get('remote_board_id') else self.flows
-        if node.get('remote_board_id'):creator.create_flow(node['task_id'],dict(id=node['flow_id'],revision=1,validation=node['validation'],max_retries=1,max_seconds=state['max_seconds'],max_runs=10))
-        else:creator.create(node['task_id'],dict(id=node['flow_id'],revision=1,validation=node['validation'],max_retries=1,max_seconds=state['max_seconds'],max_runs=10))
+        if node.get('remote_board_id'):creator.create_flow(node['task_id'],dict(id=node['flow_id'],revision=1,validation=node['validation'],max_retries=1,max_seconds=state['max_seconds'],max_runs=CHILD_RUNS))
+        else:creator.create(node['task_id'],dict(id=node['flow_id'],revision=1,validation=node['validation'],max_retries=1,max_seconds=state['max_seconds'],max_runs=CHILD_RUNS))
         node['status']='running';self.save(state)
     def launch_remote(self,state,node):
         seeds=self.ancestors(state,node)

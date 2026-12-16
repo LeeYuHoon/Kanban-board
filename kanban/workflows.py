@@ -80,6 +80,56 @@ def validation_result(state):
 NO_TESTS_TEXT='검증 명령은 오류 없이 끝났지만 실행된 테스트가 0건입니다. 프로그램 검증을 통과한 근거로 쓰지 마세요. 테스트가 없다는 사실만으로 실패 판정하지 말고(목표나 계획이 테스트 작성을 요구한 경우는 제외), 목표 충족 여부를 직접 확인하세요.\n'
 
 
+def changed_files(run):
+    """Every file that differs from the start of the work, as git sees it: [(status, name)]."""
+    def names(*args):
+        raw=subprocess.run(['git','-C',run['workspace'],*args],capture_output=True,timeout=20,check=True).stdout
+        return [os.fsdecode(part) for part in raw.split(b'\0') if part]
+    tracked=names('diff','--no-ext-diff','--no-renames','--name-status','-z',run['base_commit'])
+    return list(zip(tracked[::2],tracked[1::2]))+[('A',name) for name in names('ls-files','-z','--others','--exclude-standard')]
+
+
+def facts_text(store,state):
+    """What the program itself established about exactly this code. Reviewers may be unable to run commands, and without
+    this they ask the user to confirm what was already checked."""
+    lines=[]
+    if validation_result(state)=='pass':
+        printed=command_output(store,state['validation_result']['run_id']).strip()[-1500:]
+        lines.append('- 검증 명령 `'+' '.join(state['validation'])+'` 을 지금과 같은 코드에서 실행했고 종료 코드 0으로 끝났습니다.'+(' 출력 끝부분:\n'+printed if printed else ''))
+    if state.get('parent') and state.get('verified_digest'):
+        try:files=changed_files(runs.detail(store,state['parent']))
+        except (ValueError,OSError,TypeError,subprocess.SubprocessError):files=None
+        if files is not None:
+            names={'A':'추가','M':'수정','D':'삭제'}
+            lines.append('- 작업 시작 시점과 비교해 바뀐 파일은 아래가 전부입니다 (git 기준, .gitignore 대상 제외):\n'+('\n'.join('  '+names.get(kind[:1],kind)+' '+name for kind,name in files[:200]) or '  없음')+('\n  외 %d개'%(len(files)-200) if len(files)>200 else ''))
+    if not lines:return ''
+    return '프로그램이 직접 확인한 사실 (확인된 근거로 쓰고, 이 항목을 unverified로 다시 보고하지 마세요. 테스트 통과가 목표 충족을 뜻하지는 않으니 테스트가 다루지 않는 조건은 코드에서 확인하세요):\n'+'\n'.join(lines)+'\n'
+
+
+def remember(state,who,text):
+    """Keep what sent the change back, so that later stages do not undo each other's corrections."""
+    state['decisions']=(state.get('decisions',[])+[dict(who=who,text=text)])[-6:]
+
+
+def rejection_text(feedback):
+    try:value=json.loads(feedback)
+    except ValueError:return feedback[:1200]
+    if not isinstance(value,dict):return feedback[:1200]
+    found=[str(f.get('title',''))+' — '+str(f.get('evidence',''))[:400] for f in value.get('findings') or [] if isinstance(f,dict)]
+    return '\n  '.join([str(value.get('summary',''))[:500]]+found[:6])
+
+
+def decisions_text(state):
+    decisions=state.get('decisions',[])
+    if state['stage']=='code':decisions=decisions[:-1]  # the last one is the feedback to work on
+    if not decisions:return ''
+    return ('이 변경을 되돌려 보낸 이전 판정과 사용자 결정 (오래된 순, 이미 반영을 시도한 기록입니다):\n'
+            +'\n'.join('- ['+d['who']+'] '+d['text'] for d in decisions)
+            +'\n사용자 결정이 AI 판정보다 우선합니다. '
+            +('이전 지적을 되살리지 않게 수정하세요.\n' if state['stage']=='code' else
+              '앞선 판정이 요구한 수정을 되돌리라는 지적을 fail로 답하지 마세요. 목표와 설계가 정하지 않아 판정이 서로 충돌하는 동작은 unverified에 넣고, reason에 두 해석을, how에 사용자가 정할 내용을 쓰세요.\n'))
+
+
 def migrate(db):
     db.execute('''CREATE TABLE IF NOT EXISTS workspace_flows(
         id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES collaboration_tasks(id),
@@ -188,7 +238,8 @@ class Engine:
         if state['stage']=='plan':text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. 사용자가 확인한 계획만 구현합니다.\n'
         if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
-        if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+browser_check.context(self.store,state)+confirmed_text(state)
+        if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+facts_text(self.store,state)+browser_check.context(self.store,state)+confirmed_text(state)
+        if state['stage'] in ('code','test','review'):text+=decisions_text(state)
         if state.get('asked_again')==state['stage']:text+='직전 답에서 판정 JSON을 읽지 못했습니다. 설명 문장 없이 위 형식의 JSON 하나만 답하세요.\n'
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
@@ -214,6 +265,7 @@ class Engine:
 
     def _retry(self,state,feedback):
         state['feedback']=feedback[-12000:]
+        if state.get('stage') in ('test','review'):remember(state,{'test':'테스트 담당','review':'검수 담당'}[state['stage']],rejection_text(feedback))
         fingerprint=hashlib.sha256(feedback.strip().encode()).hexdigest()
         history=state.setdefault('failure_fingerprints',[]);history.append(fingerprint)
         if len(history)>=2 and history[-1]==history[-2]:
@@ -533,6 +585,7 @@ class Engine:
         reset(self,state)
         state.setdefault('revisions',[]).append({'text':text,'created_at':now(),'digest':state.get('verified_digest')})
         state['revisions']=state['revisions'][-20:]
+        remember(state,'사용자',text[:2000])
         state.update(status='running',stage='code',current_run=None,pending_run=None,review=None,verified_digest=None,
                      failure_fingerprints=[],feedback=heading+text,error=None)
         return self._save(state)

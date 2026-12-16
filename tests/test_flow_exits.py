@@ -211,5 +211,52 @@ for name in dir(base.WorkflowTests):  # the shared fixture only, not its own tes
     if name.startswith('test_'):
         setattr(FlowExitTests, name, None)
 
+
+def dict_stage(state, stage):
+    state['stage'] = stage
+    return state
+
+
+class FactsTests(base.WorkflowTests):
+    def test_stages_know_why_the_change_came_back(self):
+        _, flow, _ = self.flow()
+        state = dict(w.detail(self.store, flow['id']), stage='test', max_retries=3)
+        fail = lambda title: json.dumps(dict(verdict='fail', summary='요약 ' + title, findings=[dict(title=title, evidence='근거 ' + title)]), ensure_ascii=False)
+        self.engine._retry(state, fail('끝 줄바꿈'))
+        self.assertNotIn('이전 판정', self.engine._context(dict(state, stage='code')))   # it is the feedback itself
+        self.engine._retry(dict_stage(state, 'validate'), 'Ran 1 test FAILED')
+        self.engine._retry(dict_stage(state, 'review'), fail('행이 사라짐'))
+        code, test = self.engine._context(dict(state, stage='code')), self.engine._context(dict(state, stage='test'))
+        self.assertIn('[테스트 담당] 요약 끝 줄바꿈', code)
+        self.assertNotIn('[검수 담당]', code)
+        self.assertLess(test.index('[테스트 담당]'), test.index('[검수 담당] 요약 행이 사라짐'))
+        self.assertEqual([d['who'] for d in state['decisions']], ['테스트 담당', '검수 담당'])
+        self.engine._send_back(state, '빈 행은 남겨 주세요', '사용자 수정 요청:\n')
+        self.assertIn('[사용자] 빈 행은 남겨 주세요', self.engine._context(dict(state, stage='review')))
+        self.assertNotIn('이전 판정', self.engine._context(dict(state, stage='plan')))
+
+    def test_reviewers_are_told_what_the_program_checked(self):
+        _, flow, _ = self.flow()
+        state = self.complete_flow(flow)
+        self.assertEqual(state['status'], 'awaiting_approval', state.get('error'))
+        for stage in ('test', 'review'):
+            text = self.engine._context(dict(state, stage=stage, feedback='테스트 담당의 답'))
+            self.assertIn('종료 코드 0으로 끝났습니다', text)
+            self.assertIn('python3 -m unittest test_app', text)
+            self.assertIn('Ran 1 test', text)
+            self.assertRegex(text, '바뀐 파일은 아래가 전부입니다.*\\n  수정 app.py\\n')
+        workspace = Path(r.detail(self.store, state['parent'])['workspace'])
+        (workspace / '새 파일.txt').write_text('x')
+        (workspace / 'test_app.py').unlink()
+        self.assertEqual(sorted(w.changed_files(r.detail(self.store, state['parent']))), [('A', '새 파일.txt'), ('D', 'test_app.py'), ('M', 'app.py')])
+        # A result for other code, or a stage that edits, gets no such claim.
+        self.assertNotIn('종료 코드 0으로', self.engine._context(dict(state, stage='review', verified_digest='other')))
+        self.assertNotIn('프로그램이 직접 확인한 사실', self.engine._context(dict(state, stage='code')))
+
+
+for _name in [name for name in dir(base.WorkflowTests) if name.startswith('test_')]:
+    if _name not in FactsTests.__dict__:
+        setattr(FactsTests, _name, None)
+
 if __name__ == '__main__':
     unittest.main()
