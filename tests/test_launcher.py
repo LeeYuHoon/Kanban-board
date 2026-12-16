@@ -51,6 +51,29 @@ class LauncherPortTests(unittest.TestCase):
         with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/health', timeout=2) as response:
             return json.load(response)['app'] == 'Kanban'
 
+    def test_server_on_another_database_keeps_this_folders_run_permission(self):
+        kept = self.root / '.local' / 'execution-access.json'
+        kept.parent.mkdir()
+        kept.write_text('permission of the running workspace')
+        other = self.root / 'other'
+        other.mkdir()
+        self.env['KANBAN_DB'] = str(other / 'test.sqlite3')
+        port = self.free_port()
+        code, _, error = self.command(port, 'start')
+        self.assertEqual(code, 0, error)
+        self.assertEqual(kept.read_text(), 'permission of the running workspace')
+        data = json.loads((other / 'execution-access.json').read_text())
+        self.assertEqual(data['port'], port)
+        # A stand-in Python notes which file `open` reads; the real one would open the user's browser.
+        stand_in = self.root / 'python'
+        stand_in.write_text('#!/bin/sh\ncase "$2" in *execution-access.json) printf %s "$2" > "' + str(self.root / 'read')
+                            + '"; exit 0;; esac\nexec "' + sys.executable + '" "$@"\n')
+        stand_in.chmod(0o755)
+        self.env['KANBAN_PYTHON'] = str(stand_in)
+        code, _, error = self.command(None, 'open')
+        self.assertEqual(code, 0, error)
+        self.assertEqual(Path((self.root / 'read').read_text()).resolve(), (other / 'execution-access.json').resolve())
+
     def git(self, *args, cwd=None):
         return subprocess.run(['git', *map(str, args)], cwd=cwd or self.root,
                               capture_output=True, text=True, check=True)
