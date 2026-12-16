@@ -3,6 +3,7 @@
 Log ownership does not enable execution. Browser-authorized grant is separate,
 revocable, tied to the owner, and never included in display/API responses.
 """
+import base64
 import hashlib
 import hmac
 import json
@@ -15,7 +16,8 @@ import sqlite3
 import threading
 import time
 
-from . import collaboration as c, executions as runs, model_catalog
+from . import attachments, collaboration as c, executions as runs, model_catalog
+from .remote import RemoteRejected
 from .store import now
 from . import workflows, policies
 from .sync import PROTOCOL, _authorized, remote_id
@@ -40,7 +42,7 @@ def forward(store,request):
         try:connection.connect(str(socket_path(store)))
         except OSError:raise ValueError('원격 실행 서비스가 없습니다. 원격 Kanban을 업데이트·재시작하세요.') from None
         payload=json.dumps(request,ensure_ascii=False).encode()
-        if len(payload)>MAX_REQUEST:raise ValueError('원격 실행 요청이 너무 큽니다.')
+        if len(payload)>(attachments.MAX_REQUEST if request.get('op')=='execution-image' else MAX_REQUEST):raise ValueError('원격 실행 요청이 너무 큽니다.')
         connection.sendall(payload+b'\n');connection.shutdown(socket.SHUT_WR)
         raw=bytearray()
         while True:
@@ -68,9 +70,11 @@ class Service:
             def handle(self):
                 self.request.settimeout(18)
                 try:
-                    raw=self.rfile.readline(MAX_REQUEST+2)
-                    if len(raw)>MAX_REQUEST+1:raise ValueError('요청이 너무 큽니다.')
-                    value=service.dispatch(json.loads(raw))
+                    raw=self.rfile.readline(attachments.MAX_REQUEST+2)
+                    if len(raw)>attachments.MAX_REQUEST+1:raise ValueError('요청이 너무 큽니다.')
+                    request=json.loads(raw)
+                    if len(raw)>MAX_REQUEST+1 and request.get('op')!='execution-image':raise ValueError('요청이 너무 큽니다.')
+                    value=service.dispatch(request)
                     reply={'ok':True,'data':dict(value,protocol=PROTOCOL)}
                 except (ValueError,TypeError,KeyError,OSError,sqlite3.Error) as exc:reply={'ok':False,'error':str(exc)}
                 try:self.wfile.write(json.dumps(reply,ensure_ascii=False).encode())
@@ -131,6 +135,7 @@ class Service:
             if op=='execution-policy-approve':return policies.approve(self.store,request['data'])
             if op=='execution-task-policy':return {'policy':policies.snapshot(self.store,request['task_id'])}
             if op=='execution-models':return self.models.get()
+            if op=='execution-image':return attachments.save(self.store,{'data':request['data']})
             if op=='execution-graph-prepare':
                 from .remote_graph import prepare
                 return prepare(self,request['data'])
@@ -218,6 +223,7 @@ class Service:
 class Gateway:
     def __init__(self,store,remote):
         self.store,self.remote=store,remote
+        self.sent_images=set()
         self.lock=threading.RLock();self.stopping=threading.Event()
         self.thread=threading.Thread(target=self._loop,daemon=True)
         with store.connect() as db:
@@ -229,7 +235,15 @@ class Gateway:
         device=self.remote._device(device_id)
         if device['status']=='연결 해제':raise ValueError('원격 연결이 해제되었습니다.')
         with self.store.connect() as db:row=db.execute('SELECT token FROM execution_remote_grants WHERE device_id=?',(device_id,)).fetchone()
-        return self.remote.transport.rpc(device['machine'],dict(self.remote._request(device,op),execution_token=row['token'] if row else '',**args))
+        token=row['token'] if row else ''
+        # Pasted images are marks in the text. Their files go first, once per computer.
+        for name in attachments.names(json.dumps(args,ensure_ascii=False)):
+            if (device_id,name) in self.sent_images or not attachments.find(self.store,name):continue
+            data=base64.b64encode(attachments.load(self.store,name)[0]).decode()
+            try:self.remote.transport.rpc(device['machine'],dict(self.remote._request(device,'execution-image'),execution_token=token,data=data))
+            except RemoteRejected as exc:raise RemoteRejected('원격 컴퓨터에 이미지를 보내지 못했습니다. 원격 Kanban을 업데이트한 뒤 다시 시도하세요. ('+str(exc)[:200]+')') from None
+            self.sent_images.add((device_id,name))
+        return self.remote.transport.rpc(device['machine'],dict(self.remote._request(device,op),execution_token=token,**args))
 
     def devices(self):
         with self.store.connect() as db:grants={r['device_id'] for r in db.execute('SELECT device_id FROM execution_remote_grants')}
@@ -280,7 +294,6 @@ class Gateway:
     def models(self,device_id):return self._call(device_id,'execution-models')
 
     def start(self,task_id,data):
-        if 'attachments' in data:raise ValueError('원격 컴퓨터의 작업에는 아직 이미지를 보낼 수 없습니다. 이미지를 빼고 실행하세요.')
         if not {'id','role','revision','mode'}<=set(data) or set(data)-{'id','role','revision','mode','parent','assignment','instruction'}:raise ValueError('원격 실행 요청 오류')
         instruction=c.text(data['instruction'],'추가 지시',10000) if data.get('instruction') is not None else ''
         identifier=c.identifier(data['id']);task=c.detail(self.store,task_id)

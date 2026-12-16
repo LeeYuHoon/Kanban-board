@@ -21,7 +21,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import collaboration as c, project_manager, report_html, tool_registry
+from . import attachments, collaboration as c, project_manager, report_html, tool_registry
 from .store import now
 
 KINDS = {
@@ -331,7 +331,7 @@ def markdown(state, project):
              ('조사 시각', datetime.fromisoformat(state['created_at']).astimezone().strftime('%Y-%m-%d %H:%M')), ('웹 조회', '%d회' % state.get('searches', 0)),
              ('토큰', str(usage['total_tokens']) + ' (공급자 보고)' if usage.get('total_tokens') else '미확인')]
     topic = '\n'.join('> ' + line for line in state['topic'].splitlines())
-    return ('# ' + state['kind_label'] + ' 리서치 보고서\n\n' + '\n'.join('- **%s**: %s' % fact for fact in facts) +
+    return attachments.plain('# ' + state['kind_label'] + ' 리서치 보고서\n\n' + '\n'.join('- **%s**: %s' % fact for fact in facts) +
             '\n\n## 조사 주제\n\n' + topic + '\n\n---\n\n' + state['report'].strip() + '\n' + ('\n' + conversation(state) if conversation(state) else ''))
 
 
@@ -356,8 +356,8 @@ def page(store, state, project=None):
         project = _target(store, state)[0]
     assignment = state['assignment']
     worker = ' · '.join(filter(None, [HOST_LABELS.get(assignment['tool'], assignment['tool']), assignment.get('model') or '기본 모델']))
-    stamp, talk = datetime.fromisoformat(state['created_at']).astimezone(), conversation(state)
-    return report_html.research_page(project=project, kind=state['kind_label'], topic=state['topic'], when=stamp.strftime('%Y.%m.%d %H:%M'), worker=worker,
+    stamp, talk = datetime.fromisoformat(state['created_at']).astimezone(), attachments.plain(conversation(state))
+    return report_html.research_page(project=project, kind=state['kind_label'], topic=attachments.plain(state['topic']), when=stamp.strftime('%Y.%m.%d %H:%M'), worker=worker,
                                      searches=state.get('searches', 0), seconds=state.get('seconds', 0), markdown=state['report'].strip() + '\n' + ('\n' + talk if talk else ''),
                                      sources=sources(state['report'] + '\n' + talk) if talk else state.get('sources', []), name=stamp.strftime('%Y-%m-%d_%H%M') + '_' + state['kind_label'].replace(' ', '-'),
                                      digest=state.get('digest'))
@@ -365,13 +365,13 @@ def page(store, state, project=None):
 
 def thread_page(store, state, project=None):
     """Only the follow-up conversation as an HTML page, one section per question. ValueError when there is none."""
-    talk = conversation(state, alone=True)
+    talk = attachments.plain(conversation(state, alone=True))
     if not talk:
         raise ValueError('답이 끝난 후속 대화가 없습니다.')
     done = [turn for turn in state['thread'] if turn['status'] == 'done']
     assignment, stamp = done[-1]['assignment'], datetime.fromisoformat(done[-1]['finished_at']).astimezone()
     worker = ' · '.join(filter(None, [HOST_LABELS.get(assignment['tool'], assignment['tool']), assignment.get('model') or '기본 모델']))
-    return report_html.research_page(project=project or _target(store, state)[0], kind=state['kind_label'] + ' 후속 대화', topic=state['topic'],
+    return report_html.research_page(project=project or _target(store, state)[0], kind=state['kind_label'] + ' 후속 대화', topic=attachments.plain(state['topic']),
                                      when=stamp.strftime('%Y.%m.%d %H:%M'), worker=worker, searches=sum(turn['searches'] for turn in done),
                                      seconds=sum(turn['seconds'] for turn in done), markdown=talk, sources=sources(talk),
                                      name=datetime.fromisoformat(state['created_at']).astimezone().strftime('%Y-%m-%d_%H%M') + '_' + state['kind_label'].replace(' ', '-') + '_후속대화')
@@ -570,7 +570,7 @@ class Manager:
             watchdog.start()
             try:
                 try:
-                    process.stdin.write((DIGEST + state['topic'] + '\n\n보고서:\n' + state['report'] + '\n\n' + conversation(state)).encode())
+                    process.stdin.write(attachments.plain(DIGEST + state['topic'] + '\n\n보고서:\n' + state['report'] + '\n\n' + conversation(state)).encode())
                     process.stdin.close()
                 except (BrokenPipeError, OSError):
                     pass
@@ -662,6 +662,7 @@ class Manager:
                     self._patch(identifier, lambda state: update(state, searches=base + seen['searches'], seconds=int(time.monotonic() - started)))
             try:
                 workspace.mkdir(parents=True, exist_ok=True)  # the same folder as the research: Claude Code finds a conversation by it
+                args, text = attachments.equip(self.store, tool, args, text, workspace)
                 env = dict(os.environ)
                 env.pop('CLAUDECODE', None)
                 env.update(DISABLE_AUTOUPDATER='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')
@@ -771,6 +772,7 @@ class Manager:
         started, lines, process, problem = time.monotonic() - spent, [], None, None
         try:
             workspace.mkdir(parents=True, exist_ok=True)
+            args, text = attachments.equip(self.store, state['assignment']['tool'], args, text, workspace)
             env = dict(os.environ)
             env.pop('CLAUDECODE', None)
             env.update(DISABLE_AUTOUPDATER='1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1')

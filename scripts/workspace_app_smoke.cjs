@@ -209,25 +209,6 @@ await step('직접 지휘: 대화에서 질문 실행, AI 응답 완료가 개�
  assert.ok((await page.locator('#task-status').textContent()).includes('미반영'));
  const listed=(await json('collaboration/tasks?archived=0')).body.tasks.find(t=>t.id===seedTask);assert.equal(listed.phase,'ready');assert.equal(listed.run_status,'succeeded');
 });
-await step('대화에 이미지 붙여넣기: 미리보기·빼기·전송·다시 보기, 글과 함께 복사한 그림은 무시',async()=>{
- await go('task/'+seedTask+'/chat');await page.waitForFunction(()=>!document.querySelector('#run-question').disabled,null,{timeout:30000});
- const paste=(colors,text='',type='image/png')=>page.evaluate(async([colors,text,type])=>{const data=new DataTransfer();for(const color of colors){const c=document.createElement('canvas');c.width=400;c.height=200;const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,400,200);const blob=await new Promise(r=>c.toBlob(r,'image/png'));data.items.add(new File([blob],'image.png',{type}));}if(text)data.setData('text/plain',text);document.querySelector('#run-instruction').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},[colors,text,type]);
- const shown=n=>page.waitForFunction(n=>document.querySelectorAll('#run-images .run-image').length===n,n);
- await paste(['red'],'표에서 복사한 글');await page.waitForTimeout(300);await shown(0);
- await paste(['red'],'','image/tiff');await page.waitForFunction(()=>document.querySelector('#run-error').textContent.includes('PNG'));
- await paste(['red','blue']);await shown(2);assert.equal(await page.locator('#run-error').textContent(),'');
- assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('#run-images canvas')].map(c=>[c.width,c.height,...c.getContext('2d').getImageData(5,5,1,1).data.slice(0,3)])),[[192,96,255,0,0],[192,96,0,0,255]]);
- await page.locator('#run-images button').first().click();await shown(1);
- await page.evaluate(()=>{const s=document.querySelector('#run-tool');s.dataset.was=s.value;s.value='ollama';});await page.fill('#run-instruction','이 화면을 설명해줘');await page.click('#run-question');
- await page.waitForFunction(()=>document.querySelector('#run-error').textContent.includes('Claude Code나 Codex'));await page.evaluate(()=>{const s=document.querySelector('#run-tool');s.value=s.dataset.was;});
- if(process.argv.includes('--shots')){fs.mkdirSync(path.join(root,'.local','workspace-ui-qa'),{recursive:true});await page.locator('.composer').screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-composer.png')});}
- await page.click('#run-question');await page.waitForFunction(()=>document.querySelector('#run-request img')?.naturalWidth===400&&document.querySelector('#run-status').textContent.includes('AI 응답 완료'),null,{timeout:60000});
- await shown(0);assert.ok((await page.locator('#run-request').textContent()).includes('이 화면을 설명해줘'));
- const run=(await json('execution/runs?task='+seedTask)).body.runs[0];assert.equal(run.attachments.length,1,'뺀 이미지가 전송됨');
- assert.equal(fs.readdirSync(path.join(temp,'state','attachments',seedTask)).length,1,'뺀 이미지가 저장됨');
- await page.reload();await page.waitForFunction(()=>document.querySelector('#run-request img')?.naturalWidth===400);
- if(process.argv.includes('--shots'))await page.locator('.run-history').screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-sent.png')});
-});
 await step('프로젝트: 목록 검색·작업본 포함, 상세의 작업/작업 방식·규칙/검증 기준',async()=>{
  await go('projects');assert.equal(await page.locator('.project-card').count(),3);await page.check('#project-worktrees');assert.equal(await page.locator('.project-card').count(),6);
  await page.fill('#project-search','removed');assert.equal(await page.locator('.project-card').count(),1);assert.ok((await page.locator('.project-card').textContent()).includes('폴더를 찾을 수 없습니다'));
@@ -338,6 +319,37 @@ await step('동작하지 않는 버튼 없음: 화면의 모든 버튼이 핸들
 await step('칸반 기록: 기존 화면 유지, 작업실로 돌아오는 링크',async()=>{
  await page.goto(base+'/kanban');await page.waitForSelector('.brand');assert.ok((await page.locator('.workspace-nav').innerText()).includes('나의 작업실'));
  assert.equal(await page.evaluate(()=>getComputedStyle(document.body).colorScheme),'dark');
+});
+await step('이미지 붙여넣기: 대화·작업 목표에 넣고 다시 보기, 보낼 때만 저장, 명령 입력칸은 거부',async()=>{
+ const folder=path.join(temp,'state','attachments'),saved=()=>fs.existsSync(folder)?fs.readdirSync(folder).length:0,before=saved();
+ const paste=(selector,colors,text='',type='image/png')=>page.evaluate(async([selector,colors,text,type])=>{const area=document.querySelector(selector);area.focus();const data=new DataTransfer();for(const color of colors){const c=document.createElement('canvas');c.width=400;c.height=200;const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,400,200);const blob=await new Promise(r=>c.toBlob(r,'image/png'));data.items.add(new File([blob],'image.png',{type}));}if(text)data.setData('text/plain',text);area.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},[selector,colors,text,type]);
+ const shown=n=>page.waitForFunction(n=>document.querySelectorAll('.text-images .text-image').length===n,n);
+ await go('task/'+seedTask+'/chat');await page.waitForFunction(()=>!document.querySelector('#run-question').disabled,null,{timeout:30000});const field='#run-instruction';
+ await paste(field,['red'],'표에서 복사한 글');await page.waitForTimeout(300);await shown(0);
+ await paste(field,['red'],'','image/tiff');await page.waitForFunction(()=>document.querySelector('.text-images')?.textContent.includes('PNG'));
+ await page.fill(field,'이 화면을 설명해줘');await paste(field,['red','blue']);await shown(2);
+ assert.match(await page.inputValue(field),/^이 화면을 설명해줘 \[이미지 [0-9a-f]{16}\] \[이미지 [0-9a-f]{16}\] $/);
+ assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.text-images canvas')].map(c=>[...c.getContext('2d').getImageData(5,5,1,1).data.slice(0,3)])),[[255,0,0],[0,0,255]]);
+ await page.locator('.text-images button').first().click();await shown(1);assert.equal((await page.inputValue(field)).match(/이미지 [0-9a-f]/g).length,1);
+ if(process.argv.includes('--shots')){fs.mkdirSync(path.join(root,'.local','workspace-ui-qa'),{recursive:true});await page.locator('.composer').screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-composer.png')});}
+ assert.equal(saved(),before,'보내기 전에 저장됨');
+ await page.click('#run-question');await page.waitForFunction(()=>document.querySelector('#run-request img')?.naturalWidth===400&&document.querySelector('#run-status').textContent.includes('AI 응답 완료'),null,{timeout:60000});
+ await shown(0);assert.equal(saved(),before+1,'뺀 이미지가 저장됨');
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#run-request img')?.naturalWidth===400);
+ if(process.argv.includes('--shots'))await page.locator('.run-history').screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-sent.png')});
+ // A goal: kept in the draft, stored with the task, shown as a picture, editable with the picture still there.
+ await page.evaluate(()=>document.querySelector('#run-instruction').value='');await go('home');await page.locator('[data-action=new]').first().click();await page.waitForSelector('#task-form');
+ await page.fill('#task-form [name=goal]','화면을 고친다');await paste('#task-form [name=goal]',['lime']);await shown(1);const goal=await page.inputValue('#task-form [name=goal]');
+ if(process.argv.includes('--shots'))await page.screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-goal.png')});
+ assert.equal(saved(),before+1);await page.keyboard.press('Escape');
+ const made=await page.evaluate(async([goal,seed])=>{const t=await api('collaboration/tasks/'+seed),id=crypto.randomUUID().replaceAll('-','');return api('collaboration/tasks','POST',{id,board_id:t.board_id,title:'그림 작업',goal,roles:t.roles});},[goal,seedTask]);
+ assert.equal(saved(),before+2);await go('task/'+made.id);await page.waitForFunction(()=>[...document.querySelectorAll('#main .text-image img')].some(i=>i.naturalWidth===400));assert.ok(!(await page.locator('#main [data-pane=progress]').innerText()).includes('[이미지'));
+ await page.click('[data-action=edit]');await page.waitForSelector('#task-form');await page.waitForFunction(()=>document.querySelector('#task-form .text-images img')?.naturalWidth===400);await page.keyboard.press('Escape');
+ const failed=await page.evaluate(async id=>{try{const t=await api('collaboration/tasks/'+id);await api('collaboration/tasks/'+id,'PATCH',{revision:t.revision,title:t.title,goal:'[이미지 0000000000000000]',roles:t.roles});return '';}catch(e){return e.message;}},made.id);assert.ok(failed.includes('다시 붙여넣어'));
+ // Commands are not read by an AI.
+ await page.evaluate(()=>{const area=document.createElement('textarea');area.name='command';area.id='qa-command';document.querySelector('#main').append(area);});await paste('#qa-command',['red']);
+ await page.waitForFunction(()=>document.querySelector('#qa-command+.text-images')?.textContent.includes('글만'));assert.equal(await page.inputValue('#qa-command'),'');
+ await page.evaluate(async id=>{const t=await api('collaboration/tasks/'+id);await api('collaboration/tasks/'+id,'PATCH',{revision:t.revision,archived:true});},made.id);
 });
 await step('콘솔·페이지 오류 없음',async()=>{assert.equal(errors.join('\n'),'');});
 }catch(e){results.push(['FAIL','실행 중단',e.message]);console.error(e);if(stderr)console.error(stderr.slice(-2000));}

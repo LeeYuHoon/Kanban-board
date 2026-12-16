@@ -21,7 +21,7 @@ def command(run):
     if run['tool'] == 'validator':
         return [sys.executable,'-m','kanban.validation_worker',run['validation_args']]
     if run['tool'] == 'ollama':
-        return [sys.executable,'-m','kanban.ollama_worker',run['model'],run['effort'],'write' if edit else 'read']
+        return [sys.executable,'-m','kanban.ollama_worker',run['model'],run['effort'],'write' if edit else 'read',*run.get('images',[])]
     if run['tool'] == 'codex':
         args = [executable('codex'), '-a', 'never', 'exec', '--json', '--color', 'never',
                 '--ignore-user-config', '--ignore-rules', '--disable', 'hooks',
@@ -45,8 +45,9 @@ def command(run):
             '--tools', 'Read,Glob,Grep,Edit,Write' if edit else 'Read,Glob,Grep',
             '--allowedTools', 'Read,Glob,Grep,Edit,Write' if edit else 'Read,Glob,Grep',
             '--max-turns', '30', '--prompt-suggestions', 'false']
-    if run.get('images'):  # read access to this one report or attachment folder, nothing else outside the work copy
-        args += ['--add-dir', str(Path(run['images'][0]).parent)]
+    # Read access to the report folder and to copies of this prompt's images, nothing else outside the work copy.
+    for folder in dict.fromkeys(str(Path(image).parent) for image in run.get('images',[])):
+        args += ['--add-dir', folder]
     if run['effort'] != 'default':
         args += ['--effort', run['effort']]
     if run['model']:
@@ -100,6 +101,7 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
     stopped = False
     proc = None
     tool_temporary = None
+    image_temporary = None
     def stop(*_):
         nonlocal stopped
         stopped = True
@@ -149,9 +151,7 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
         workspace = prepare(store, run)
         from . import browser_check
         run['base_commit'],run['browser_folder']=runs.detail(store,run_id)['base_commit'],str(browser_check.folder(store,run_id))
-        from . import attachments
-        attached,attached_text=attachments.handoff(store,run,runs.detail(store,run['parent_run']) if run.get('parent_run') else None)
-        run['images']=browser_check.images(store,run) or attached
+        run['images']=browser_check.images(store,run)
         from .tool_runtime import descriptors
         run['mcp_servers']=descriptors(store,json.loads(run.get('manifest_snapshot') or '{}'),run['role'])
         if run['mcp_servers']:
@@ -171,7 +171,16 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
         prompt = ('당신은 ' + roles[run['role']] + ' 담당입니다. 아래 목표를 수행하세요.\n'
                   + ('현재 폴더는 별도 Git 작업본입니다. 이 폴더 안에서만 수정하고 원본 반영·커밋·푸시는 하지 마세요.\n'
                      if run['mode'] == 'worktree' and run.get('write_allowed',1) else '읽기 전용 작업입니다. 파일을 수정하거나 외부 작업을 실행하지 마세요.\n')
-                  + '허용되지 않은 작업이 필요하면 이유를 답변에 적으세요.\n\n' + common_rules + tools_prompt(json.loads(run.get('manifest_snapshot') or '{}'),run['role']) + run['goal'] + '\n\n' + run.get('handoff','') + attached_text)
+                  + '허용되지 않은 작업이 필요하면 이유를 답변에 적으세요.\n\n' + common_rules + tools_prompt(json.loads(run.get('manifest_snapshot') or '{}'),run['role']) + run['goal'] + '\n\n' + run.get('handoff',''))
+        if run['tool'] != 'validator':
+            from . import attachments
+            # A direct run that continues another one receives its answers, so it also receives the images it was asked about.
+            earlier = runs.detail(store,run['parent_run'])['instruction'] if run.get('parent_run') and not run.get('flow_id') else ''
+            image_temporary = tempfile.TemporaryDirectory(prefix='kanban-images-')
+            copies,note,problem = attachments.deliver(store,prompt,Path(image_temporary.name).resolve(),earlier)
+            run['images'] += copies
+            prompt += note
+            if problem:runs.append(store,run_id,'system',problem)
         # Evidence of delivery, written when the prompt is final: the same pinned rules reach every
         # host through this one prompt; only the command-line adapter differs per host.
         import hashlib
@@ -297,6 +306,7 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
             from .tool_runtime import cleanup_groups
             cleanup_groups(tool_temporary.name)
             tool_temporary.cleanup()
+        if image_temporary:image_temporary.cleanup()
         # Kill the entire isolated group after persisting the terminal status. This also
         # reaps descendants that ignore TERM after their direct parent has already exited.
         # Keep the slot locked until this final group exit; no overlapping next run.

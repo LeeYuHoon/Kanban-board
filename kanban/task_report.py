@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from . import collaboration as c, executions as runs, report_html, workflows
+from . import attachments, collaboration as c, executions as runs, report_html, workflows
 from .git_setup import REPORT_FOLDERS
 from .workspace_artifacts import answers, patch_bytes
 
@@ -156,14 +156,14 @@ def build(store, task_id):
     stamp = datetime.fromisoformat(task['created_at']).astimezone().strftime('%Y-%m-%d')
     clean = lambda text: re.sub(r'[^0-9A-Za-z가-힣._-]+', '-', text).strip('-.')[:60] or 'task'
     return dict(task=task, flow=flow, board=dict(board) if board else None, project=project, status=status, stats=stats,
-                markdown='\n'.join(lines) + '\n', name='%s_%s_%s' % (stamp, clean(task['title']), task['id'][:6]), clean_project=clean(project))
+                markdown=attachments.plain('\n'.join(lines) + '\n'), name='%s_%s_%s' % (stamp, clean(task['title']), task['id'][:6]), clean_project=clean(project))
 
 
 def page(store, task_id, report=None):
     report = report or build(store, task_id)
     return report_html.task_page(project=report['project'], title=report['task']['title'], status=report['status'],
                                  when=datetime.now().astimezone().strftime('%Y.%m.%d %H:%M'), stats=report['stats'],
-                                 summary=report['task']['goal'], markdown=report['markdown'], name=report['name'])
+                                 summary=attachments.plain(report['task']['goal']), markdown=report['markdown'], name=report['name'])
 
 
 def questions_page(store, task_id, report=None):
@@ -171,7 +171,7 @@ def questions_page(store, task_id, report=None):
     asked = questions(report['flow'])
     if not asked:
         raise ValueError('이 작업에는 AI가 남긴 결정 질문이 없습니다.')
-    return report_html.questions_page(project=report['project'], title=report['task']['title'], goal=report['task']['goal'],
+    return report_html.questions_page(project=report['project'], title=report['task']['title'], goal=attachments.plain(report['task']['goal']),
                                       when=datetime.now().astimezone().strftime('%Y.%m.%d'), questions=asked, name=report['name'] + '_결정질문')
 
 

@@ -281,11 +281,11 @@ button.stat:hover:not(:disabled){background:var(--panel);border-color:#99b475}
 .run-patch{max-height:420px;overflow:auto;white-space:pre;background:#09110c;padding:16px;border:1px solid var(--line);border-radius:12px;font:12px/1.6 ui-monospace,monospace}
 .composer{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}
 .run-instruction{min-height:84px}
-.run-images{display:flex;flex-wrap:wrap;gap:10px;margin-top:10px}
-.run-images[hidden]{display:none}
-.run-image{position:relative;display:inline-flex;border:1px solid var(--line);border-radius:8px;background:#fff}
-.run-image canvas,.run-image img{display:block;width:auto;height:auto;max-width:96px;max-height:96px;border-radius:7px}
-.run-image button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;min-height:0;padding:0;border-radius:50%;line-height:1}
+.text-images{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:8px}
+.text-image{position:relative;display:inline-flex;vertical-align:middle;border:1px solid var(--line);border-radius:8px;background:#fff}
+.text-image canvas,.text-image img{display:block;width:auto;height:72px;max-width:160px;object-fit:contain;border-radius:7px}
+.text-image.missing{padding:6px 10px;background:none;color:var(--red);font-size:12px}
+.text-image button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;min-height:0;padding:0;border-radius:50%;line-height:1}
 .flow-plan textarea{min-height:260px;line-height:1.7}
 .flow-plan-version{font-size:12px;color:var(--muted)}
 .flow-plan-read{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;color:var(--text);font-size:13px;margin-top:8px}

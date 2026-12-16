@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from . import browser_check, collaboration as c
+from . import attachments, browser_check, collaboration as c
 
 API = 2  # Bumped when the screens need a newer server; the page shows "server update required".
 ATTENTION = ('awaiting_plan', 'paused', 'needs_model', 'awaiting_approval', 'needs_review', 'failed', 'interrupted')
@@ -124,7 +124,7 @@ def _enriched(db, archived):
         ORDER BY created_at DESC,id DESC''', (int(archived),))]
     for item in items:
         goal = item.pop('goal')
-        item['summary'] = ' '.join(goal.split())[:160]
+        item['summary'] = ' '.join(attachments.plain(goal).split())[:160]
         c.attach_status(db, item)
         graph = db.execute('SELECT document FROM task_graphs WHERE task_id=? ORDER BY updated_at DESC LIMIT 1', (item['id'],)).fetchone()
         item['graph_status'] = json.loads(graph['document']).get('status') if graph else None

@@ -1,4 +1,5 @@
-"""Do real Claude and Codex see an image pasted into a task's chat, and again in the run that continues it?
+"""Do real Claude and Codex see a pasted image: in a chat instruction, in the run that continues it, in a task's goal,
+and in a research question that continues an earlier conversation?
 
 The image is a random five-digit number that is written nowhere else, so naming it proves the image was read.
 Temporary project only. Consumes a small amount of quota.
@@ -8,14 +9,16 @@ Temporary project only. Consumes a small amount of quota.
 import base64
 from pathlib import Path
 import random
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import time
 import uuid
 import zlib
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from kanban import attachments, collaboration as c, executions as runs  # noqa: E402
+from kanban import attachments, collaboration as c, executions as runs, research  # noqa: E402
 from kanban.store import Store  # noqa: E402
 from kanban.workspace_artifacts import answers  # noqa: E402
 
@@ -56,23 +59,45 @@ def main():
             store = Store(root / 'state' / 'qa.sqlite3')
             board = store.create_board('QA', str(project))
             assigned = dict(tool=tool, model='', effort='low')
-            task = c.create(store, dict(id=uuid.uuid4().hex, board_id=board['id'], title='QA', goal='사용자의 질문에 답한다.', roles={role: assigned for role in c.ROLES}))
             manager = runs.Manager(store, Catalog())
-            number = ''.join(random.choice('0123456789') for _ in range(5))
-            name = attachments.save(store, dict(task_id=task['id'], data=base64.b64encode(picture(number)).decode()))['name']
+
+            def pasted(number):
+                return '[이미지 %s]' % attachments.save(store, dict(data=base64.b64encode(picture(number)).decode()))['name']
+
+            def task(goal):
+                return c.create(store, dict(id=uuid.uuid4().hex, board_id=board['id'], title='QA', goal=goal, roles={role: assigned for role in c.ROLES}))
+
+            def ask(item, question, parent=None):
+                run = manager.start(item['id'], dict(id=uuid.uuid4().hex, role='plan', revision=item['revision'], mode='read-only', instruction=question, **(dict(parent=parent) if parent else {})))
+                started = time.monotonic()
+                while run['status'] in runs.ACTIVE and time.monotonic() - started < 300:
+                    time.sleep(1)
+                    run = runs.detail(store, run['id'])
+                return run, answers(store, run['id']).strip() if run['status'] == 'succeeded' else run['error'] or run['status']
+
+            def report(label, good, text):
+                nonlocal failed
+                failed |= not good
+                print('%s %s · %s · %s' % ('pass' if good else 'FAIL', tool, label, text[-160:].replace('\n', ' ')), flush=True)
             try:
-                parent = None
-                for label, extra, question in (('첨부', dict(attachments=[name]), '첨부한 이미지에 무엇이 있는지 한 문장으로 설명하세요. 숫자는 답에 적지 마세요.'),
-                                               ('이어받기', {}, '앞에서 첨부한 이미지에 적힌 다섯 자리 숫자만 답하세요.')):
-                    run = manager.start(task['id'], dict(id=uuid.uuid4().hex, role='plan', revision=task['revision'], mode='read-only', instruction=question, **extra, **(dict(parent=parent) if parent else {})))
-                    started = time.monotonic()
-                    while run['status'] in runs.ACTIVE and time.monotonic() - started < 300:
-                        time.sleep(1)
-                        run = runs.detail(store, run['id'])
-                    parent, text = run['id'], answers(store, run['id']).strip()
-                    good = run['status'] == 'succeeded' and (label == '첨부' or number in text)
-                    failed |= not good
-                    print('%s %s · %s · %d초 · %s' % ('pass' if good else 'FAIL', tool, label, time.monotonic() - started, (run['error'] or text)[-200:].replace('\n', ' ')), flush=True)
+                first, second = [''.join(random.choice('0123456789') for _ in range(5)) for _ in range(2)]
+                chat = task('사용자의 질문에 답한다.')
+                run, text = ask(chat, pasted(first) + ' 이 이미지에 무엇이 있는지 한 문장으로 설명하세요. 숫자는 답에 적지 마세요.')
+                report('대화', run['status'] == 'succeeded', text)
+                run, text = ask(chat, '앞에서 첨부한 이미지에 적힌 다섯 자리 숫자만 답하세요.', run['id'])
+                report('이어받기', first in text, text)
+                run, text = ask(task('이 그림에 적힌 숫자를 확인한다: ' + pasted(second)), '목표의 그림에 적힌 다섯 자리 숫자만 답하세요.')
+                report('작업 목표', second in text, text)
+                # The research commands without web search: a first question, then one that resumes the conversation.
+                folder, session = root / 'research', None
+                for number, label in ((first, '리서치'), (second, '리서치 후속')):
+                    folder.mkdir(exist_ok=True)
+                    args, prompt = attachments.equip(store, tool, research.command(tool, '', 'low', session, False), pasted(number) + ' 이 이미지에 적힌 다섯 자리 숫자만 답하세요.', folder)
+                    done = subprocess.run(args, input=prompt, cwd=folder, capture_output=True, text=True, timeout=300)
+                    parsed = research.parse_output(tool, done.stdout.splitlines())
+                    session = parsed.get('session')
+                    shutil.rmtree(folder)
+                    report(label, number in parsed['report'] and bool(session), parsed['report'] or done.stderr)
             finally:
                 manager.stop()
     return int(failed)

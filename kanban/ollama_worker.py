@@ -100,24 +100,31 @@ def request(path,body,port=11434):
     finally:connection.close()
 
 
-def run(model,effort,mode):
+def run(model,effort,mode,*images):
     if not model or ':cloud' in model:raise ValueError('설치된 로컬 모델을 선택하세요.')
     metadata=request('/api/show',{'model':model})
     if metadata.get('remote_host') or metadata.get('remote_model'):raise ValueError('클라우드 Ollama 모델은 지원하지 않습니다.')
     tools=schemas(mode=='write');files=Files(Path.cwd(),mode=='write')
     prompt=sys.stdin.read(LIMIT+1)
     if len(prompt.encode('utf-8'))>LIMIT:raise ValueError('공통 규칙·도구·인계 본문이 1MiB를 넘었습니다. 내용을 줄인 뒤 다시 실행하세요.')
+    if images and 'vision' not in (metadata.get('capabilities') or []):
+        images=()
+        prompt+='\n이 모델은 이미지를 볼 수 없어 첨부 이미지를 전달하지 않았습니다. 이미지가 필요한 판단은 확인하지 못했다고 쓰세요.\n'
+        emit({'type':'item.completed','item':{'type':'command_output','text':'이 Ollama 모델은 이미지를 볼 수 없어 첨부 이미지를 전달하지 않았습니다.\n'}})
     from .tool_runtime import Session
     config_path=os.environ.get('KANBAN_MCP_CONFIG')
     config=json.loads(Path(config_path).read_text()) if config_path else {'servers':[]}
     session=Session(config['servers'],Path.cwd(),mode=='write')
     tools.extend(session.schemas)
     try:
-        return agent_loop(model,effort,tools,files,prompt,session)
+        return agent_loop(model,effort,tools,files,prompt,session,images)
     finally:session.close()
 
-def agent_loop(model,effort,tools,files,prompt,session):
+def agent_loop(model,effort,tools,files,prompt,session,images=()):
     messages=[{'role':'user','content':prompt}]
+    if images:
+        import base64
+        messages[0]['images']=[base64.b64encode(Path(image).read_bytes()).decode() for image in images]
     usage={'input_tokens':0,'output_tokens':0};usage_known=True
     emit({'type':'thread.started','thread_id':'ollama-local'})
     for step in range(30):
@@ -143,7 +150,7 @@ def agent_loop(model,effort,tools,files,prompt,session):
             content=json.dumps(result,ensure_ascii=False)
             messages.append({'role':'tool','tool_name':name,'content':content})
             emit({'type':'item.completed','item':{'type':'tool_call','name':name,'path':args.get('path') if isinstance(args,dict) else None,'error':result.get('error') if isinstance(result,dict) else None}})
-        if len(json.dumps(messages).encode())>4*LIMIT:raise ValueError('인계·도구 출력이 너무 큽니다. 작은 작업으로 나누세요.')
+        if len(json.dumps([{k:v for k,v in m.items() if k!='images'} for m in messages]).encode())>4*LIMIT:raise ValueError('인계·도구 출력이 너무 큽니다. 작은 작업으로 나누세요.')
     raise ValueError('Ollama 도구 호출 30회 제한에 도달했습니다.')
 
 

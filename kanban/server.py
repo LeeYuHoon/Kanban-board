@@ -29,6 +29,7 @@ ASSETS = {
           '/workspace-stage.js': ('workspace-stage.js', 'text/javascript'),
           '/workspace-stage.css': ('workspace-stage.css', 'text/css'),
           '/workspace-automation.js': ('workspace-automation.js', 'text/javascript'),
+          '/workspace-images.js': ('workspace-images.js', 'text/javascript'),
           '/workspace-execution.js': ('workspace-execution.js', 'text/javascript'),
           '/favicon.svg': ('favicon.svg', 'image/svg+xml'), '/app.js': ('app.js', 'text/javascript'),
           '/style.css': ('style.css', 'text/css')}
@@ -68,7 +69,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
     instance = uuid.uuid4().hex
 
     class Handler(BaseHTTPRequestHandler):
-        def respond(self, code, value, mime='application/json', page=False):
+        def respond(self, code, value, mime='application/json', page=False, unchanging=False):
             data = json.dumps(value, ensure_ascii=False).encode() if mime == 'application/json' else value
             self.send_response(code)
             self.send_header('Content-Type', mime if mime.startswith('image/') else mime + '; charset=utf-8')
@@ -77,7 +78,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                 self.send_header('ETag', self.send_state_etag)
             if getattr(self, 'execution_cookie', None):
                 self.send_header('Set-Cookie', self.execution_cookie)
-            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Cache-Control', 'private, max-age=31536000, immutable' if unchanging else 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             # A report page carries its own inline style and script, so it is served sandboxed: it gets an
             # opaque origin and cannot call this server's API with the browser's execution permission.
@@ -128,7 +129,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         build=task_report.page if path.endswith('report-html') else task_report.questions_page
                         return self.respond(200,build(store,query.get('id',[''])[0]).encode(),'text/html',page=True)
                     if path == '/api/execution/attachment':
-                        return self.respond(200,*attachments.load(store,query.get('task',[''])[0],query.get('name',[''])[0]))
+                        return self.respond(200,*attachments.load(store,query.get('name',[''])[0]),unchanging=True)  # named after its content
                     if path == '/api/execution/browser-shot':
                         from .browser_check import shot
                         return self.respond(200,shot(store,query.get('run',[''])[0],query.get('name',[''])[0]),'image/jpeg')

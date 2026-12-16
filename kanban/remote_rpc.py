@@ -45,10 +45,11 @@ def serve_collector(data=None):
 def main():
     try:
         data = check(mode='collector', required=True)
-        request = sys.stdin.buffer.read(262145)
-        if len(request) > 262144:
+        from .attachments import MAX_REQUEST
+        raw = sys.stdin.buffer.read(MAX_REQUEST + 1)
+        request = json.loads(raw) if len(raw) <= MAX_REQUEST else None
+        if len(raw) > 262144 and not (isinstance(request, dict) and request.get('op') == 'execution-image'):
             raise ValueError('동기화 요청이 너무 큽니다.')
-        request = json.loads(request)
         store = Store(data['db'])
         enable_export(store)
         if isinstance(request,dict) and str(request.get('op','')).startswith('execution-'):

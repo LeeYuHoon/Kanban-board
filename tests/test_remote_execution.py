@@ -51,6 +51,22 @@ class RemoteExecutionTests(unittest.TestCase):
             time.sleep(.05)
         self.fail('remote timeout '+repr(value))
 
+    def test_pasted_images_go_to_the_remote_computer_once(self):
+        import base64
+        from kanban import attachments
+        image=b'\x89PNG\r\n\x1a\n'+b'x'*400000   # larger than an ordinary request may be
+        name=attachments.save(self.main,dict(data=base64.b64encode(image).decode()))['name']
+        task=self.task('hello [이미지 '+name+']')
+        ops,real=[],self.manager.transport.rpc   # both test databases share one folder, so count what is sent
+        self.manager.transport.rpc=lambda machine,request:(ops.append(request['op']),real(machine,request))[1]
+        for number in range(2):
+            run=self.gateway.start(task['id'],dict(id=uuid.uuid4().hex,role='plan',revision=1,mode='read-only',instruction='[이미지 '+name+']'))
+            self.assertEqual(self.wait(run)['status'],'succeeded')
+        self.assertEqual(attachments.load(self.source,name),(image,'image/png'))
+        self.assertEqual(ops.count('execution-image'),1)
+        self.assertLess(ops.index('execution-image'),ops.index('execution-start'))
+        with self.assertRaisesRegex(ValueError,'너무 큽니다'):self.gateway._call(self.device['id'],'execution-models',padding='x'*300000)
+
     def test_remote_rules_are_non_destructive_and_pinned(self):
         (self.project/'AGENTS.md').write_text('REMOTE_COMMON_RULE_V1')
         task=self.task()

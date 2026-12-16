@@ -17,6 +17,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from . import attachments
 from .store import now
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,7 +126,7 @@ def waiting(store):
             document = json.loads(row['document'])
             found['research:%s:%s:%d' % (row['id'], row['status'], len(document.get('thread') or []))] = dict(
                 title='리서치가 끝났습니다' if row['status'] == 'succeeded' else '리서치가 끝나지 못했습니다',
-                subtitle=line(boards.get(row['board_id'], ''), 90), body=line(document.get('topic') or document.get('error') or '결과를 확인해 주세요.', 160),
+                subtitle=line(boards.get(row['board_id'], ''), 90), body=line(attachments.plain(document.get('topic') or '') or document.get('error') or '결과를 확인해 주세요.', 160),
                 page='project/' + row['board_id'] + '/pm')
     return found
 

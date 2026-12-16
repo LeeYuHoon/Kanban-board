@@ -634,11 +634,11 @@ Git에는 테스트 코드와 이 문서만 남기고, QA 데이터와 이미지
 - 실제 Mac(macOS 27.0.1): 알림 센터가 앱의 알림을 접수하고 허용 여부를 묻는 것까지 시스템 로그로 확인했다. 대기 중인 알림 없이 앱을 실행하면 주소 열기 단계까지 진행한다.
 - **미검증**: 허용한 뒤 배너가 보이는 모습, 배너를 직접 눌러 작업이 열리는 것, 원격 Mac 작업의 알림.
 
-## 대화 이미지 붙여넣기 — 2026-12-16
+## 이미지 붙여넣기 — 2026-12-16
 
-- 구현: `kanban/attachments.py`. 대화 입력칸에 붙여넣은 이미지는 보낼 때 DB 옆 `attachments/<작업>/`에 저장한다. 보내기 전에 뺀 이미지는 저장하지 않는다. Codex에는 `--image`, Claude에는 그 작업의 이미지 폴더 읽기 권한과 경로를 전달한다. 이어받은 실행에는 바로 앞 실행의 이미지도 전달한다.
-- `python3 -m unittest discover -s tests`: 468개 통과. `workspace_app_smoke` 37개(붙여넣기·빼기·전송·새로고침 후 표시 포함), `workspace_confirm_smoke` 8개, `workspace_browser_smoke` 8개, `workflow_smoke` 통과.
-- 실제 모델(`scripts/real_image_check.py`, 각 1회): Claude와 Codex 모두 이미지를 열었고, 이어받은 실행에서 이미지에만 있는 다섯 자리 숫자를 맞혔다.
+- 구현: `kanban/attachments.py`, `web/workspace-images.js`. 붙여넣은 이미지는 글 속 `[이미지 <내용 해시>]` 표시가 된다. 글이 가는 모든 곳(단계, 하위 작업, 원격, 리서치)에 표시가 따라가고, 프롬프트를 넘기기 직전에 그 프롬프트가 가리키는 이미지만 임시 폴더로 복사해 전달한다. 파일은 글을 보낼 때 DB 옆 `attachments/`에 저장한다.
+- `python3 -m unittest discover -s tests`: 472개 통과. 자동 진행의 목표·승인한 계획 이미지가 이후 단계 AI에 전달됨, 원격 전송 1회, 이미지를 볼 수 있는·없는 Ollama 모델, 누락·초과 안내를 포함한다.
+- 화면 점검: `workspace_app_smoke` 37개, `workspace_confirm_smoke` 8개, `workspace_browser_smoke` 8개, `workspace_reports_smoke` 10개, `workflow_smoke` 통과. 실제 화면에서 붙여넣은 곳은 대화와 작업 목표이며, 다른 입력칸은 같은 공통 코드를 쓴다.
+- 실제 모델(`scripts/real_image_check.py`, 각 1회): Claude와 Codex 모두 대화, 이어받기, 작업 목표, 리서치 명령과 그 후속 질문에서 이미지를 읽었다. 이어받기부터는 이미지에만 있는 다섯 자리 숫자로 확인했다. 리서치는 웹 검색을 끄고 시험했다.
 - `execution_smoke`는 실패한다. 서버 재시작 뒤 실행 권한이 끊긴다고 가정하는 오래된 단언이며, 현재는 권한 유지가 정해진 동작이다.
-- **미지원**: Remote 작업(요청 한 번에 256KB 제한), Ollama, 자동 진행과 작업 목표 입력칸.
-- **미검증**: 실제 macOS 클립보드에서 ⌘V로 붙여넣기(자동 점검은 브라우저 붙여넣기 이벤트를 만들어 시험함).
+- **미검증**: 실제 macOS 클립보드에서 ⌘V로 붙여넣기, 실제 원격 Mac으로 전송, 실제 Ollama 이미지 모델, 실제 모델로 자동 진행 전체를 이미지와 함께 실행.
