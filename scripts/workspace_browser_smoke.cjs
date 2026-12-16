@@ -66,6 +66,8 @@ await step('변경·검증에 두 크기의 캡처와 참고 사항이 보임',a
  assert.equal(await page.locator('.browser-page').count(),2);
  await page.waitForFunction(()=>[...document.querySelectorAll('.browser-page img')].every(i=>{i.loading='eager';return i.complete&&i.naturalWidth>0;}));
  assert.deepEqual(await page.locator('.browser-page img').evaluateAll(list=>list.map(i=>i.naturalWidth)),[1440,390]);
+ await page.locator('.browser-shot').nth(1).click();await page.waitForFunction(()=>document.querySelector('.image-viewer[open] img')?.naturalWidth===390);
+ await page.click('.image-viewer [data-view=close]');await page.waitForFunction(()=>!document.querySelector('.image-viewer').open);
  assert.match(await page.locator('.browser-page').nth(1).textContent(),/가로로 \d+px 넘칩니다: div#wide/);
  if(shots)await page.screenshot({path:path.join(out,'review.png'),fullPage:true});
  const run=(await current()).browser.run_id;

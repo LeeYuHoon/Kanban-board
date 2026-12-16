@@ -11,8 +11,43 @@ const WorkspaceImages = (() => {
     const local=pending.get(name),item=document.createElement('span');item.className='text-image';
     if(local){const canvas=document.createElement('canvas');canvas.width=local.canvas.width;canvas.height=local.canvas.height;canvas.getContext('2d').drawImage(local.canvas,0,0);canvas.setAttribute('role','img');canvas.setAttribute('aria-label','붙여넣은 이미지 '+number);item.append(canvas);return item;}
     const image=document.createElement('img');image.alt='첨부 이미지 '+number;
-    image.onerror=()=>{item.className='text-image missing';image.replaceWith('이미지 '+number+'을 찾을 수 없습니다');};image.src=url(name);item.append(image);return item;
+    image.onerror=()=>{item.className='text-image missing';(image.closest('.text-image-view')||image).replaceWith('이미지 '+number+'을 찾을 수 없습니다');};image.src=url(name);item.append(image);return item;
   }
+  /* One picture over the current page. Closed with ×, Escape or a press beside it; what is below stays as it was. */
+  let viewer=null;
+  function open(source,label){
+    if(!viewer){
+      viewer=document.createElement('dialog');viewer.className='image-viewer';
+      viewer.innerHTML='<div class="image-viewer-body"></div><p><span></span><button type="button" class="quiet small" data-view="size"></button></p><button type="button" class="icon-btn" data-view="close" aria-label="사진 닫기" autofocus>×</button>';
+      viewer.addEventListener('click',e=>{
+        if(e.target.closest('[data-view=size]'))resize(!viewer.classList.contains('actual'));
+        else if(!e.target.closest('img,canvas,p')||e.target.closest('[data-view=close]'))viewer.close();});
+      // The page below has its own Escape and shortcut keys.
+      viewer.addEventListener('keydown',e=>e.stopPropagation());
+      viewer.addEventListener('close',()=>viewer.firstElementChild.replaceChildren());
+      addEventListener('hashchange',()=>viewer.close());
+      document.body.append(viewer);
+    }
+    source.setAttribute('aria-label',label);viewer.setAttribute('aria-label',label);
+    viewer.querySelector('span').textContent=label;viewer.firstElementChild.replaceChildren(source);resize(false);
+    if(!viewer.open)viewer.showModal();
+  }
+  function resize(actual){viewer.classList.toggle('actual',actual);viewer.querySelector('[data-view=size]').textContent=actual?'화면에 맞추기':'원본 크기';viewer.firstElementChild.scrollTo(0,0);}
+  function openUrl(address,label){
+    const image=document.createElement('img');image.alt=label;
+    image.onerror=()=>image.replaceWith('사진을 불러오지 못했습니다.');image.src=address;open(image,label);
+  }
+  async function openName(name,label){
+    const local=pending.get(name);if(!local){openUrl(url(name),label);return;}
+    // Not sent yet: drawn from the file in this tab, because the page may load pictures from the server only.
+    const canvas=document.createElement('canvas'),bitmap=await createImageBitmap(local.file);
+    canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();canvas.setAttribute('role','img');open(canvas,label);
+  }
+  // Links to a picture open it here; with ⌘, Shift or the middle button they still open a tab.
+  document.addEventListener('click',e=>{
+    const link=e.target.closest?.('a[data-image]');if(!link||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
+    e.preventDefault();openUrl(link.href,link.dataset.image);
+  });
   function boxOf(area){
     let box=boxes.get(area);if(box?.isConnected)return box;
     box=document.createElement('div');box.className='text-images';box.hidden=true;(area.closest('label')||area).after(box);boxes.set(area,box);return box;
@@ -22,9 +57,10 @@ const WorkspaceImages = (() => {
     if(!found.length&&!note){const old=boxes.get(area);if(old){old.remove();boxes.delete(area);}return;}
     const box=boxOf(area);if(box.dataset.key===key)return;box.dataset.key=key;box.hidden=false;
     box.replaceChildren(...found.map((name,i)=>{
-      const item=picture(name,i+1),remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','이미지 '+(i+1)+' 빼기');
+      const item=picture(name,i+1),view=document.createElement('button'),remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','이미지 '+(i+1)+' 빼기');
       remove.onclick=()=>{if(area.disabled||area.readOnly)return;area.value=area.value.replaceAll('[이미지 '+name+']','');area.dispatchEvent(new Event('input',{bubbles:true}));area.focus();};
-      item.append(remove);return item;}));
+      view.type='button';view.className='text-image-view';view.setAttribute('aria-label','이미지 '+(i+1)+' 크게 보기');view.onclick=()=>openName(name,'이미지 '+(i+1));
+      view.append(...item.childNodes);item.append(view,remove);return item;}));
     if(note){const text=document.createElement('p');text.className='form-error';text.setAttribute('role','alert');text.textContent=note;box.append(text);}
   }
   const refresh=(root=document)=>root.querySelectorAll('textarea').forEach(area=>{if(boxes.has(area)||area.value.includes('[이미지 '))draw(area);});
@@ -78,7 +114,7 @@ const WorkspaceImages = (() => {
     parts.forEach((part,i)=>{
       if(i%2===0){out.append(part);return;}
       const item=picture(part,(i+1)/2);if(linked){out.append(item);return;}
-      const link=document.createElement('a');link.href=url(part);link.target='_blank';link.rel='noopener';link.append(item);out.append(link);});
+      const link=document.createElement('a');link.href=url(part);link.target='_blank';link.rel='noopener';link.dataset.image='이미지 '+(i+1)/2;link.setAttribute('aria-label',link.dataset.image+' 크게 보기');link.append(item);out.append(link);});
     node.replaceWith(out);
   }
   function scan(node){
