@@ -330,12 +330,23 @@ await step('이미지 붙여넣기: 대화·작업 목표에 넣고 다시 보�
  await page.fill(field,'이 화면을 설명해줘');await paste(field,['red','blue']);await shown(2);
  assert.match(await page.inputValue(field),/^이 화면을 설명해줘 \[이미지 [0-9a-f]{16}\] \[이미지 [0-9a-f]{16}\] $/);
  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.text-images canvas')].map(c=>[...c.getContext('2d').getImageData(5,5,1,1).data.slice(0,3)])),[[255,0,0],[0,0,255]]);
- await page.locator('.text-images button').first().click();await shown(1);assert.equal((await page.inputValue(field)).match(/이미지 [0-9a-f]/g).length,1);
+ await page.locator('.text-images [aria-label$=" 빼기"]').first().click();await shown(1);assert.equal((await page.inputValue(field)).match(/이미지 [0-9a-f]/g).length,1);
  if(process.argv.includes('--shots')){fs.mkdirSync(path.join(root,'.local','workspace-ui-qa'),{recursive:true});await page.locator('.composer').screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-composer.png')});}
  assert.equal(saved(),before,'보내기 전에 저장됨');
+ // A picture opens over the page, at its full size, also before it is sent; the text below stays.
+ const viewer=page.locator('.image-viewer'),closed=()=>page.waitForFunction(()=>!document.querySelector('.image-viewer').open),tabs=context.pages().length,draft=await page.inputValue(field);
+ const width=()=>page.evaluate(()=>{const n=document.querySelector('.image-viewer-body').firstElementChild;return n?.naturalWidth??n?.width;});
+ await page.locator('.text-image-view').first().click();await viewer.waitFor();assert.equal(await width(),400);
+ if(process.argv.includes('--shots'))await page.screenshot({path:path.join(root,'.local','workspace-ui-qa','image-viewer.png')});
+ await page.click('.image-viewer [data-view=size]');assert.equal(await page.locator('.image-viewer.actual').count(),1);
+ await page.click('.image-viewer [data-view=close]');await closed();assert.equal(await page.inputValue(field),draft);
  await page.click('#run-question');await page.waitForFunction(()=>document.querySelector('#run-request img')?.naturalWidth===400&&document.querySelector('#run-status').textContent.includes('AI 응답 완료'),null,{timeout:60000});
  await shown(0);assert.equal(saved(),before+1,'뺀 이미지가 저장됨');
  await page.reload();await page.waitForFunction(()=>document.querySelector('#run-request img')?.naturalWidth===400);
+ const address=page.url();await page.click('#run-request a[data-image]');await page.waitForFunction(()=>document.querySelector('.image-viewer[open] img')?.naturalWidth===400);
+ await page.keyboard.press('Escape');await closed();
+ await page.click('#run-request a[data-image]');await viewer.waitFor();await page.mouse.click(20,400);await closed();
+ assert.equal(page.url(),address);assert.equal(context.pages().length,tabs,'새 탭이 열림');
  if(process.argv.includes('--shots'))await page.locator('.run-history').screenshot({path:path.join(root,'.local','workspace-ui-qa','paste-sent.png')});
  // A goal: kept in the draft, stored with the task, shown as a picture, editable with the picture still there.
  await page.evaluate(()=>document.querySelector('#run-instruction').value='');await go('home');await page.locator('[data-action=new]').first().click();await page.waitForSelector('#task-form');
@@ -344,7 +355,9 @@ await step('이미지 붙여넣기: 대화·작업 목표에 넣고 다시 보�
  assert.equal(saved(),before+1);await page.keyboard.press('Escape');
  const made=await page.evaluate(async([goal,seed])=>{const t=await api('collaboration/tasks/'+seed),id=crypto.randomUUID().replaceAll('-','');return api('collaboration/tasks','POST',{id,board_id:t.board_id,title:'그림 작업',goal,roles:t.roles});},[goal,seedTask]);
  assert.equal(saved(),before+2);await go('task/'+made.id);await page.waitForFunction(()=>[...document.querySelectorAll('#main .text-image img')].some(i=>i.naturalWidth===400));assert.ok(!(await page.locator('#main [data-pane=progress]').innerText()).includes('[이미지'));
- await page.click('[data-action=edit]');await page.waitForSelector('#task-form');await page.waitForFunction(()=>document.querySelector('#task-form .text-images img')?.naturalWidth===400);await page.keyboard.press('Escape');
+ await page.click('[data-action=edit]');await page.waitForSelector('#task-form');await page.waitForFunction(()=>document.querySelector('#task-form .text-images img')?.naturalWidth===400);
+ // Over the edit form: Escape closes the picture only.
+ await page.click('#task-form .text-image-view');await viewer.waitFor();await page.keyboard.press('Escape');await closed();assert.ok(await page.locator('#task-form').isVisible());await page.keyboard.press('Escape');
  const failed=await page.evaluate(async id=>{try{const t=await api('collaboration/tasks/'+id);await api('collaboration/tasks/'+id,'PATCH',{revision:t.revision,title:t.title,goal:'[이미지 0000000000000000]',roles:t.roles});return '';}catch(e){return e.message;}},made.id);assert.ok(failed.includes('다시 붙여넣어'));
  // Commands are not read by an AI.
  await page.evaluate(()=>{const area=document.createElement('textarea');area.name='command';area.id='qa-command';document.querySelector('#main').append(area);});await paste('#qa-command',['red']);

@@ -287,6 +287,8 @@ button.stat:hover:not(:disabled){background:var(--panel);border-color:#99b475}
 .text-image canvas,.text-image img{display:block;width:auto;height:72px;max-width:160px;object-fit:contain;border-radius:7px}
 .text-image.missing{padding:6px 10px;background:none;color:var(--red);font-size:12px}
 .text-image button{position:absolute;top:-8px;right:-8px;width:24px;height:24px;min-height:0;padding:0;border-radius:50%;line-height:1}
+.text-image .text-image-view{position:static;width:auto;height:auto;border:0;border-radius:7px;background:none;cursor:zoom-in}
+a[data-image]{cursor:zoom-in}
 .flow-plan textarea{min-height:260px;line-height:1.7}
 .flow-plan-version{font-size:12px;color:var(--muted)}
 .flow-plan-read{white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto;color:var(--text);font-size:13px;margin-top:8px}
@@ -417,6 +419,13 @@ dialog{width:min(560px,calc(100vw - 32px));max-height:min(90dvh,900px);padding:0
 dialog[open]{display:flex;flex-direction:column}
 dialog.wide{width:min(1120px,calc(100vw - 32px))}
 dialog::backdrop{background:#030905bd;backdrop-filter:blur(5px)}
+dialog.image-viewer{width:100vw;height:100dvh;max-width:none;max-height:none;padding:56px 24px 16px;border:0;border-radius:0;background:none;box-shadow:none}
+dialog.image-viewer::backdrop{background:#030905e0;backdrop-filter:none}
+.image-viewer-body{flex:1;min-height:0;display:flex;overflow:auto}
+.image-viewer-body>*{margin:auto;flex:none;max-width:100%;max-height:100%;border-radius:8px;background:#fff}
+.image-viewer.actual .image-viewer-body>*{max-width:none;max-height:none}
+.image-viewer p{display:flex;align-items:center;justify-content:center;gap:12px;margin:12px 0 0;overflow-wrap:anywhere}
+.image-viewer [data-view=close]{position:absolute;top:10px;right:16px}
 .modal-form{display:flex;flex-direction:column;min-height:0;flex:1}
 .modal-top{display:flex;align-items:center;gap:10px;padding:16px 22px;border-bottom:1px solid var(--line);flex:none;background:var(--panel)}
 .modal-top h2{margin-right:auto;font-size:18px}
