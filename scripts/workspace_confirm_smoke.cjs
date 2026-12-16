@@ -78,6 +78,26 @@ await step('390px에서 가로로 넘치지 않음',async()=>{
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  if(shots)await page.screenshot({path:path.join(out,'check-390.png'),fullPage:true});
 });
+await step('설정에서 알림을 켜고 시험하고 끌 수 있으며 새로 생긴 확인만 알림',async()=>{
+ const shown=()=>{try{return fs.readFileSync(path.join(temp,'notifications.jsonl'),'utf8').trim().split('\n').map(JSON.parse);}catch{return [];}};
+ await page.setViewportSize({width:1440,height:900});await page.goto(base+'/#settings/integrations');await page.waitForSelector('[data-action=notification-toggle]');
+ assert.match(await page.locator('#notification-settings').textContent(),/꺼짐/);assert.equal(shown().length,0);
+ await page.click('[data-action=notification-toggle]');await page.waitForSelector('[data-action=notification-test]');
+ assert.deepEqual(shown().map(m=>m.title),['알림이 켜졌습니다']);
+ await page.click('[data-action=notification-test]');await page.waitForFunction(()=>!document.querySelector('[data-action=notification-test]').disabled);
+ for(let i=0;i<50&&shown().length<2;i++)await new Promise(r=>setTimeout(r,100));assert.equal(shown().length,2);
+ const overview=await page.evaluate(async()=>(await (await fetch('/api/collaboration/projects')).json()).projects.find(p=>p.name==='QA 프로젝트'));
+ const first=await page.evaluate(async()=>{const t=(await (await fetch('/api/collaboration/tasks')).json()).tasks[0];return (await (await fetch('/api/collaboration/tasks/'+t.id)).json()).roles;});
+ const hex=()=>[...Array(32)].map(()=>Math.floor(Math.random()*16).toString(16)).join(''),post=(p,body)=>page.evaluate(async([p,body])=>(await (await fetch('/api/'+p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json()),[p,body]);
+ const made=await post('collaboration/tasks',{id:hex(),board_id:overview.id,title:'알림 작업',goal:'ANSWER를 42로 바꾼다',roles:first});
+ await post('execution/flows/'+made.id,{id:hex(),revision:made.revision,validation:['python3','-m','unittest','test_app'],max_retries:0});
+ for(let i=0;i<150&&shown().length<3;i++)await new Promise(r=>setTimeout(r,100));
+ assert.deepEqual(shown().slice(2).map(m=>[m.title,m.subtitle,m.page]),[['계획을 확인해 주세요','QA 프로젝트 · 알림 작업','task/'+made.id]]);
+ if(process.argv.includes('--shots')){await page.waitForTimeout(3500);await page.screenshot({path:path.join(root,'.local','workspace-ui-qa','notifications.png'),fullPage:true});}
+ await page.setViewportSize({width:390,height:844});await page.waitForTimeout(200);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ await page.click('[data-action=notification-toggle]');await page.waitForSelector('[data-action=notification-test]',{state:'detached'});
+ assert.match(await page.locator('#notification-settings').textContent(),/꺼짐/);
+});
 await step('콘솔·페이지 오류 없음',async()=>{assert.equal(errors.join('\n'),'');});
 }catch(e){results.push(['FAIL','실행 중단',e.message]);console.error(e);if(stderr)console.error(stderr.slice(-2000));}
 finally{await browser?.close();await stop();fs.rmSync(temp,{recursive:true,force:true});

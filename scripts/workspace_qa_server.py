@@ -9,6 +9,7 @@ never calls a real model.
 
 Prints `READY <port> <task-id>`; the launcher token is in <directory>/access.json.
 """
+import json
 import os
 import signal
 import sys
@@ -19,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tests.test_workflows import FLOW_FAKE  # noqa: E402
 from kanban import capabilities, collaboration as c, executions as r, model_catalog as m, tool_registry  # noqa: E402
 from kanban.execution_auth import Access  # noqa: E402
+from kanban.notifications import Notifier  # noqa: E402
 from kanban.server import Server, handler  # noqa: E402
 from kanban.store import Store, now  # noqa: E402
 from kanban.workflows import Engine  # noqa: E402
@@ -112,7 +114,16 @@ def main():
     flows = Engine(store, runner)
     flows.start_polling()
     access = Access(root / 'access.json')
-    server = Server(('127.0.0.1', 0), handler(store, models=models, runner=runner, access=access, flows=flows, research=researcher))
+    class Shown:   # records what would be shown; no notification app is built or opened
+        def build(self):
+            pass
+
+        def send(self, messages, base):
+            with open(root / 'notifications.jsonl', 'a') as stream:
+                stream.writelines(json.dumps(message, ensure_ascii=False) + '\n' for message in messages)
+    notifier = Notifier(store, 0, app=Shown(), interval=.2)
+    notifier.start()
+    server = Server(('127.0.0.1', 0), handler(store, models=models, runner=runner, access=access, flows=flows, research=researcher, notifier=notifier))
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     print('READY ' + str(server.server_address[1]) + ' ' + task['id'], flush=True)
     try:
@@ -120,6 +131,7 @@ def main():
     except KeyboardInterrupt:
         pass
     finally:
+        notifier.stop()
         researcher.stop()
         flows.stop()
         runner.stop()

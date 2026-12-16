@@ -50,7 +50,7 @@ REPORT_POLICY = ("sandbox allow-scripts allow-popups allow-popups-to-escape-sand
                  "style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 
 
-def handler(store, collector=None, obsidian=None, remote=None, models=None, runner=None, access=None, gateway=None, flows=None, graphs=None, research=None):
+def handler(store, collector=None, obsidian=None, remote=None, models=None, runner=None, access=None, gateway=None, flows=None, graphs=None, research=None, notifier=None):
     models = models or model_catalog.Catalog(store)
     access = access or Access()
     from .execution_router import Router
@@ -197,6 +197,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                     if path == '/api/collaboration/integrations':
                         return self.respond(200, {'collection': collector.status() if collector else {'enabled': False, 'available': False},
                             'obsidian': obsidian.status() if obsidian else {'available': False},
+                            'notifications': notifier.status() if notifier else {'available': False},
                             'remotes': remote.devices() if remote else [], 'remote_available': remote is not None, 'api': workspace_overview.API})
                     if path == '/api/collaboration/pm':
                         return self.respond(200, project_manager.board(store, parse_qs(urlsplit(self.path).query).get('board', [''])[0]))
@@ -324,6 +325,8 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         value=runner.terminals.release(data['id'],data['owner'])
                     elif path == '/api/execution/terminal-close' and set(data)=={'id','owner'}:
                         value=runner.terminals.close(data['id'],data['owner'])
+                    elif path == '/api/execution/notifications' and notifier:
+                        value=notifier.configure(data)
                     elif path == '/api/execution/research-start' and research:
                         value=research.start(data)
                     elif path == '/api/execution/research-stop' and research and set(data)=={'id'}:
@@ -511,7 +514,9 @@ def _serve_locked(port, collect):
     access = Access(ROOT / '.local/execution-access.json', port)
     from .research import Manager as ResearchManager
     research=ResearchManager(store,models)
-    server = Server(('127.0.0.1', port), handler(store, collector, obsidian, remote, models, runner, access, gateway, flows, graphs, research))
+    from .notifications import Notifier
+    notifier=Notifier(store,port)
+    server = Server(('127.0.0.1', port), handler(store, collector, obsidian, remote, models, runner, access, gateway, flows, graphs, research, notifier))
     from .discovery import Scheduler
     discovery_scheduler=Scheduler(store)
     discovery_scheduler.start()
@@ -521,6 +526,7 @@ def _serve_locked(port, collect):
     graphs.start_polling()
     flows.start_polling()
     gateway.start_polling()
+    notifier.start()
     models.start()
     remote.start()
     if collector:
@@ -538,6 +544,7 @@ def _serve_locked(port, collect):
     except KeyboardInterrupt:
         pass
     finally:
+        notifier.stop()
         discovery_scheduler.stop()
         trial_monitor.stop()
         graphs.stop()
