@@ -6,7 +6,7 @@ const WorkspacePolicies = (() => {
   const local=projects;let selected=task?.board_id||board||local[0]?.id,request=0;
   const alive=()=>token===generation&&host.isConnected;
   function message(text){const box=host.querySelector('[role="status"]');if(box)box.textContent=text;}
-  const roleNames={preparation:'작업 준비',plan:'설계',code:'구현',validate:'검증 명령',test:'테스트',review:'검수'};
+  const roleNames={preparation:'작업 준비',plan:'설계',code:'구현',validate:'검증 명령',browser:'브라우저 확인',test:'테스트',review:'검수'};
   const toolNames={claude:'Claude Code',codex:'Codex',ollama:'Ollama',validator:'검증 프로그램'};
   const checkNames={match:'고정 규칙과 일치',mismatch:'불일치',missing:'기록 없음',delivered:'전달 확인',no_rules:'추가 본문 없음',not_applicable:'해당 없음',not_recorded:'전달 기록 없음',not_sent:'전송 완료 미확인',before_approval:'승인 전 단계',approved_plan_delivered:'승인한 계획 전달',not_delivered:'계획 전달 미확인',root:'첫 작업본',continued:'같은 작업본',broken:'연결 불일치',read_only:'읽기 전용'};
   function check(value){return '<span class="tag '+(['mismatch','broken','not_delivered'].includes(value)?'attention':['match','delivered','approved_plan_delivered','continued'].includes(value)?'done':'')+'">'+esc(checkNames[value]||'기록 없음')+'</span>';}

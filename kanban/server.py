@@ -71,7 +71,7 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
         def respond(self, code, value, mime='application/json', page=False):
             data = json.dumps(value, ensure_ascii=False).encode() if mime == 'application/json' else value
             self.send_response(code)
-            self.send_header('Content-Type', mime + '; charset=utf-8')
+            self.send_header('Content-Type', mime if mime.startswith('image/') else mime + '; charset=utf-8')
             self.send_header('Content-Length', str(len(data)))
             if getattr(self, 'send_state_etag', None):
                 self.send_header('ETag', self.send_state_etag)
@@ -127,6 +127,9 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         from . import task_report
                         build=task_report.page if path.endswith('report-html') else task_report.questions_page
                         return self.respond(200,build(store,query.get('id',[''])[0]).encode(),'text/html',page=True)
+                    if path == '/api/execution/browser-shot':
+                        from .browser_check import shot
+                        return self.respond(200,shot(store,query.get('run',[''])[0],query.get('name',[''])[0]),'image/jpeg')
                     if path == '/api/execution/research-html':
                         from . import research as research_records
                         record=research_records.detail(store,query.get('id',[''])[0])

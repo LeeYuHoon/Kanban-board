@@ -321,7 +321,7 @@ class ClassificationTests(Base):
 
 class ProjectSettingsTests(Base):
     def test_round_trip_clear_and_isolation_between_projects(self):
-        self.assertEqual(w.project_settings(self.store, self.board['id']), dict(board_id=self.board['id'], validation=None))
+        self.assertEqual(w.project_settings(self.store, self.board['id']), {**dict(board_id=self.board['id'], validation=None, browser=None), 'browser_available': w.browser_check.chrome() is not None})
         saved = w.save_project_settings(self.store, dict(board_id=self.board['id'], validation=['pytest', '-q']))
         self.assertEqual(saved['validation'], ['pytest', '-q'])
         self.assertEqual(w.project_settings(Store(self.store.path), self.board['id'])['validation'], ['pytest', '-q'])
@@ -518,9 +518,9 @@ class HttpTests(Base):
         self.assertEqual((body['collection']['available'], body['obsidian']['available'], body['remotes'], body['remote_available']),
                          (False, False, [], False), 'a server without collector/Obsidian/remote must say unavailable')
         path = '/api/collaboration/project-settings'
-        self.assertEqual(self.request('GET', path + '?board=' + self.board['id']), (200, dict(board_id=self.board['id'], validation=None)))
+        self.assertEqual(self.request('GET', path + '?board=' + self.board['id']), (200, dict(board_id=self.board['id'], validation=None, browser=None, browser_available=w.browser_check.chrome() is not None)))
         self.assertEqual(self.request('POST', path, dict(board_id=self.board['id'], validation=['pytest'])),
-                         (200, dict(board_id=self.board['id'], validation=['pytest'])))
+                         (200, dict(board_id=self.board['id'], validation=['pytest'], browser=None, browser_available=w.browser_check.chrome() is not None)))
         self.assertEqual(self.request('GET', path + '?board=' + self.board['id'])[1]['validation'], ['pytest'])
         for bad in (dict(board_id='missing', validation=['pytest']), dict(board_id=self.board['id'], validation='pytest'),
                     dict(board_id=self.board['id'])):

@@ -25,15 +25,15 @@ const WorkspaceStage=(()=>{
    const group=flowRelevant?flow.parallel_group:null;
    const current=flowRelevant?(runs.find(r=>r.id===flow.current_run)||runs.find(r=>group?.members.some(m=>m.run_id===r.id)&&['preparing','running','stopping'].includes(r.status))):latest;
    const state=flowRelevant?flow.status:latest?.status;
-   const role=flowRelevant?(flow.stage==='preparation'?'plan':flow.stage==='validate'?'test':flow.stage):latest?.role;
+   const role=flowRelevant?(flow.stage==='preparation'?'plan':['validate','browser'].includes(flow.stage)?'test':flow.stage):latest?.role;
    const connected=!errors.size&&!flow?.sync_error&&!current?.error?.startsWith('연결 복구 대기:');
    active=connected&&current?.status==='running'&&(!flowRelevant||['running','waiting_capacity'].includes(state))?order.indexOf(role):-1;
    const assigned=flowRelevant?flow.roles:task.roles;
    order.forEach((r,i)=>{
     const b=q('[data-pipeline-role="'+r+'"]'),a=current?.role===r&&current.tool!=='validator'?current:assigned[r];
     const validation=current?.role===r&&current.tool==='validator';
-    b.querySelector('.pipeline-symbol').innerHTML=validation?'<svg class="sym" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10" fill="none" stroke="currentColor" stroke-width="2"/></svg>':mark(a.tool);b.querySelector('b').textContent=validation?'검증 명령':(assigned[r].additional?.length?[assigned[r],...assigned[r].additional].map(m=>toolName[m.tool]||m.tool).join(' + '):toolName[a.tool]||a.tool);
-    b.querySelector('.pipeline-label small').textContent=validation?(flow?.validation||[]).join(' '):(assigned[r].additional?.length?(1+assigned[r].additional.length)+'명 · 개별 결과 통합':modelName(a));
+    b.querySelector('.pipeline-symbol').innerHTML=validation?'<svg class="sym" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4 10-10" fill="none" stroke="currentColor" stroke-width="2"/></svg>':mark(a.tool);b.querySelector('b').textContent=validation?(flowRelevant&&flow.stage==='browser'?'브라우저 확인':'검증 명령'):(assigned[r].additional?.length?[assigned[r],...assigned[r].additional].map(m=>toolName[m.tool]||m.tool).join(' + '):toolName[a.tool]||a.tool);
+    b.querySelector('.pipeline-label small').textContent=validation?(flowRelevant&&flow.stage==='browser'?'Chrome · 화면 캡처':(flow?.validation||[]).join(' ')):(assigned[r].additional?.length?(1+assigned[r].additional.length)+'명 · 개별 결과 통합':modelName(a));
     b.querySelector('.pipeline-label small').title=b.querySelector('.pipeline-label small').textContent;
     b.classList.toggle('active',i===active);
     const done=flowRelevant?['awaiting_approval','applied'].includes(state)||(order.indexOf(role)>i&&flow.attempts?.some(a=>a.stage===r)):runs.find(run=>run.role===r)?.status==='succeeded';
@@ -42,10 +42,10 @@ const WorkspaceStage=(()=>{
    });
    const a=current||(assigned[role]||{});
    
-   q('.pipeline-subtitle').textContent=flowRelevant&&flow.stage==='preparation'?'AI 작업 준비 · 역할과 완료 조건을 정리합니다.':flowRelevant&&flow.stage==='validate'?'테스트 명령으로 실제 결과를 검증합니다.':role?(statusNames[state]||''):'자동 진행을 시작하거나 대화에서 직접 지시하세요.';
-   q('.pipeline-stage-name').textContent=state==='applied'&&flowRelevant?'완료':['awaiting_approval','applying','applied','needs_review'].includes(state)&&flowRelevant?'내 확인':flowRelevant&&flow.stage==='preparation'?'AI 작업 준비':flowRelevant&&flow.stage==='validate'?'검증 명령':role?roles[role]:'시작 전';
+   q('.pipeline-subtitle').textContent=flowRelevant&&flow.stage==='preparation'?'AI 작업 준비 · 역할과 완료 조건을 정리합니다.':flowRelevant&&flow.stage==='validate'?'테스트 명령으로 실제 결과를 검증합니다.':flowRelevant&&flow.stage==='browser'?'실제 Chrome에서 화면을 열어 확인합니다.':role?(statusNames[state]||''):'자동 진행을 시작하거나 대화에서 직접 지시하세요.';
+   q('.pipeline-stage-name').textContent=state==='applied'&&flowRelevant?'완료':['awaiting_approval','applying','applied','needs_review'].includes(state)&&flowRelevant?'내 확인':flowRelevant&&flow.stage==='preparation'?'AI 작업 준비':flowRelevant&&flow.stage==='validate'?'검증 명령':flowRelevant&&flow.stage==='browser'?'브라우저 확인':role?roles[role]:'시작 전';
    q('.pipeline-action').textContent=!connected?'마지막 수신 상태를 표시합니다':state==='awaiting_plan'?'계획을 확인해 주세요':state==='awaiting_approval'?'변경을 확인해 주세요':state==='needs_model'?'이어받을 AI를 선택하세요':state==='applied'?'원본 반영을 마쳤어요':active>=0?roles[role]+' 작업을 수행하고 있어요':statusNames[state]||'시작할 준비가 됐어요';
-   q('.pipeline-owner').textContent=a.tool==='validator'?'검증 명령':toolName[a.tool]||'—';q('.pipeline-model').textContent=a.tool&&a.tool!=='validator'?modelName(a):'—';q('.pipeline-effort').textContent=a.tool&&a.tool!=='validator'?effortName(a):'—';
+   q('.pipeline-owner').textContent=a.tool==='validator'?(flowRelevant&&flow.stage==='browser'?'브라우저 확인':'검증 명령'):toolName[a.tool]||'—';q('.pipeline-model').textContent=a.tool&&a.tool!=='validator'?modelName(a):'—';q('.pipeline-effort').textContent=a.tool&&a.tool!=='validator'?effortName(a):'—';
    if(group&&group.stage===role){q('.pipeline-owner').textContent=group.members.map(m=>toolName[m.assignment.tool]||m.assignment.tool).join(' + ');q('.pipeline-model').textContent=group.members.map(m=>modelName(m.assignment)).join(' / ');q('.pipeline-effort').textContent=group.members.map(m=>effortName(m.assignment)).join(' / ');}
    q('.pipeline-next').textContent=!connected?'연결이 복구되면 상태를 다시 확인합니다. 작업을 자동으로 재전송하지 않습니다.':flow?.error||current?.error||(state==='awaiting_plan'?'범위·완료 조건을 수정하고 계획을 승인하세요.':state==='awaiting_approval'?'검증 결과와 변경 코드를 확인한 뒤 반영하세요.':'출력과 작업 파일은 실행별로 보관합니다.');
    q('[data-pipeline-step="approval"]').classList.toggle('current',state==='awaiting_approval');q('[data-pipeline-step="approval"]').classList.toggle('done',state==='applied');

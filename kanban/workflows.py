@@ -10,13 +10,13 @@ import subprocess
 import threading
 import uuid
 
-from . import collaboration as c, executions as runs
+from . import browser_check, collaboration as c, executions as runs
 from .git_setup import UNTOUCHED
 from .store import now
 from .workspace_artifacts import capture, protected_tests, protected_rules, answers, patch_bytes
 from .validation_worker import arguments
 
-STAGES=('preparation','plan','code','validate','test','review')
+STAGES=('preparation','plan','code','validate','browser','test','review')
 ACTIVE=('running','waiting_capacity')
 LOCKED=(*ACTIVE,'paused','needs_model','awaiting_plan','awaiting_approval','applying','needs_review')
 
@@ -110,13 +110,17 @@ class Engine:
         return state
 
     def create(self,task_id,data):
-        if not {'id','revision','validation','max_retries'}<=set(data) or set(data)-{'id','revision','validation','max_retries','plan_gate','max_seconds','max_runs','preparation'}:raise ValueError('자동 협업 요청을 확인하세요.')
+        if not {'id','revision','validation','max_retries'}<=set(data) or set(data)-{'id','revision','validation','max_retries','plan_gate','max_seconds','max_runs','preparation','browser'}:raise ValueError('자동 협업 요청을 확인하세요.')
         if data.get('plan_gate',True) is not True:raise ValueError('계획 확인은 생략할 수 없습니다.')
         if type(data.get('preparation',False)) is not bool:raise ValueError('작업 준비 설정을 확인하세요.')
         identifier=c.identifier(data['id']);arguments(data['validation'])
+        browser=browser_check.config(data.get('browser'))
         max_seconds,max_runs=data.get('max_seconds',1800),data.get('max_runs',12)
         if data.get('preparation') and type(max_runs) is int and max_runs<6:raise ValueError('작업 준비를 포함한 협업은 최소 6회 실행 예산이 필요합니다.')
         if type(max_seconds) is not int or not 60<=max_seconds<=7200 or type(max_runs) is not int or not 5<=max_runs<=20:raise ValueError('실행 예산은 60~7200초, 5~20회 범위로 지정하세요.')
+        if browser:
+            if type(max_runs) is int and max_runs<6+bool(data.get('preparation')):raise ValueError('브라우저 확인을 포함한 협업은 실행 예산이 1회 더 필요합니다.')
+            browser_check.require()
         if type(data['max_retries']) is not int or not 0<=data['max_retries']<=2:raise ValueError('자동 수정 횟수는 0~2회로 지정하세요.')
         task=c.detail(self.store,task_id)
         if task['archived'] or task['revision']!=c.revision(data['revision']):raise c.Conflict('협업이 변경되었습니다.')
@@ -130,6 +134,7 @@ class Engine:
             if db.execute("SELECT 1 FROM workspace_flows WHERE task_id=? AND status NOT IN ('cancelled','applied','failed')",(task_id,)).fetchone():raise c.Conflict('진행 중인 자동 협업을 먼저 종료하세요.')
             if db.execute("SELECT 1 FROM workspace_runs WHERE task_id=? AND status IN ('preparing','running','stopping')",(task_id,)).fetchone():raise c.Conflict('직접 실행을 먼저 종료하세요.')
             state=dict(max_seconds=max_seconds,max_runs=max_runs,failure_fingerprints=[],id=identifier,task_id=task_id,revision=task['revision'],roles=task['roles'],goal=task['goal'],stage='preparation' if data.get('preparation') else 'plan',status='running',validation=data['validation'],max_retries=data['max_retries'],retries=0,current_run=None,parent=None,root_run=None,attempts=[],error=None,feedback='',plan_gate=True,plan_revision=0,plan_versions=[],created_at=now(),updated_at=now())
+            if browser:state['browser_check']=browser
             db.execute('INSERT INTO workspace_flows VALUES (?,?,?,?,?,?)',(identifier,task_id,state['status'],json.dumps(state,ensure_ascii=False),request,state['updated_at']))
         return state
 
@@ -148,7 +153,7 @@ class Engine:
         if state['stage']=='plan':text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. 사용자가 확인한 계획만 구현합니다.\n'
         if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
-        if state['stage'] in ('test','review'):text+=confirmed_text(state)
+        if state['stage'] in ('test','review'):text+=browser_check.context(self.store,state)+confirmed_text(state)
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
         if state.get('feedback'):text+='직전 검증·검수 결과:\n'+state['feedback'][-12000:]+'\n'
@@ -160,10 +165,10 @@ class Engine:
             state['tool_candidates']=inventory(self.store,state['task_id'],state['roles'])
         stage=state['stage'];identifier=state.get('pending_run') or uuid.uuid4().hex
         state['pending_run']=identifier;self._save(state)
-        role='plan' if stage=='preparation' else 'test' if stage=='validate' else stage
+        role='plan' if stage=='preparation' else 'test' if stage in ('validate','browser') else stage
         data=dict(id=identifier,role=role,revision=state['revision'],mode='worktree',assignment=state['roles'][role])
         if state.get('parent'):data['parent']=state['parent']
-        run=self.runner.start(state['task_id'],data,flow_id=state['id'],write_allowed=stage=='code',context=self._context(state),validation_args=state['validation'] if stage=='validate' else None)
+        run=self.runner.start(state['task_id'],data,flow_id=state['id'],write_allowed=stage=='code',context=self._context(state),validation_args=state['validation'] if stage=='validate' else state['browser_check'] if stage=='browser' else None)
         state.update(current_run=run['id'],pending_run=None,status='running',error=None)
         if not state['root_run']:state['root_run']=run['id']
         entry={'stage':stage,'run_id':run['id']}
@@ -214,6 +219,13 @@ class Engine:
             if run['id'] in self.runner.children:return
             if run['status']=='succeeded' or run.get('workspace'):state['parent']=run['id']
             if run['status']!='succeeded':
+                if state['stage']=='browser':
+                    report=browser_check.load(self.store,run['id'])
+                    if run['status']=='failed' and run.get('failure_kind')!='validation_environment' and report:
+                        state['browser']=dict(report,run_id=run['id'],digest=state['verified_digest'])
+                        self._retry(state,browser_check.describe(report));return
+                    if run['status']=='failed':
+                        state.update(status='paused',error='브라우저 확인을 실행하지 못했습니다. 코드 수정은 시작하지 않았습니다. '+self._failure(run['id']));self._save(state);return
                 if state['stage']=='validate':
                     if run.get('failure_kind')=='validation_environment':
                         state.update(status='paused',error='검증 실행 환경을 준비해야 합니다. Gradle 잠금 소켓·도구 설치·오프라인 의존성을 실행 로그에서 확인하세요. 자동 코드 수정은 시작하지 않았습니다.')
@@ -257,6 +269,10 @@ class Engine:
             elif snapshot['digest']!=state.get('verified_digest'):
                 state.update(status='paused',restart_code=True,error='검증 이후 코드가 바뀌었습니다. 수정 단계부터 다시 검증하세요.');self._save(state);return
             if state['stage']=='validate':state['feedback']='검증 명령 종료 코드 0. '+ ' '.join(state['validation'])
+            if state['stage']=='browser':
+                report=browser_check.load(self.store,run['id'])
+                if not report:raise ValueError('브라우저 확인 결과를 찾을 수 없습니다. 재개하면 다시 확인합니다.')
+                state['browser']=dict(report,run_id=run['id'],digest=snapshot['digest'])
             if state['stage']=='test':
                 from .parallel_reviews import parse as verdict
                 raw=answers(self.store,run['id'],final_only=True)
@@ -276,8 +292,17 @@ class Engine:
                 if review['verdict']=='unverified':self.await_check(state,review);return
                 state.update(status='awaiting_approval',review=review,error=None)
             else:
-                state.update(stage=STAGES[STAGES.index(state['stage'])+1],current_run=None,error=None)
+                following=STAGES[STAGES.index(state['stage'])+1]
+                if following=='browser' and not state.get('browser_check'):following='test'
+                state.update(stage=following,current_run=None,error=None)
             self._save(state)
+
+    def _failure(self,run_id):
+        for line in reversed(''.join(e['text'] for e in runs.output(self.store,run_id)['events'] if e['channel']=='stdout').splitlines()):
+            try:value=json.loads(line)
+            except ValueError:continue
+            if isinstance(value,dict) and value.get('type')=='turn.failed':return str(value.get('error',{}).get('message',''))[:600]
+        return ''
 
     def await_check(self,state,result):
         """No defect was found, but the AI could not check everything: wait for the user instead of re-implementing."""
@@ -320,7 +345,7 @@ class Engine:
                 state.pop('tool_candidates',None);state.pop('tool_manifest',None);state.pop('preparation',None);state.pop('tool_report',None)
             if state.pop('restart_code',False):state['stage']='code'
             if 'assignment' in data:
-                role='plan' if state['stage']=='preparation' else 'test' if state['stage']=='validate' else state['stage'];assigned=dict(state['roles'])
+                role='plan' if state['stage']=='preparation' else 'test' if state['stage'] in ('validate','browser') else state['stage'];assigned=dict(state['roles'])
                 replacement=dict(data['assignment']) if isinstance(data['assignment'],dict) else data['assignment']
                 if isinstance(replacement,dict) and 'additional' not in replacement and assigned[role].get('additional'):replacement['additional']=assigned[role]['additional']
                 assigned[role]=replacement;state['roles']=c.roles(assigned)

@@ -593,3 +593,14 @@ Git에는 테스트 코드와 이 문서만 남기고, QA 데이터와 이미지
 - `node scripts/workspace_confirm_smoke.cjs`: 7개 통과(모의 CLI). 회귀 확인: `workspace_app_smoke` 36개, `workspace_reports_smoke` 10개, `workflow_smoke`, `parallel_review_smoke` 통과.
 - 실제 모델(`scripts/real_verdict_check.py`, 임시 프로젝트, 각 1회): Claude Code와 Codex 모두 브라우저 확인만 남은 코드는 `unverified`, 속성 오타를 심은 코드는 `fail`로 판정했다.
 - **미검증**: 실제 작업실 DB에서의 전체 흐름, 두 Mac 사이의 원격 확인 전달, Ollama 모델의 새 판정 형식 준수. 분업의 통합 검수는 아직 승인·거절 두 가지만 사용한다.
+
+## 브라우저 확인 단계 — 2026-12-16
+
+- 구현: `kanban/browser_check.py`. 검증 명령과 AI 테스트 사이의 선택 단계. 표준 라이브러리만으로 설치된 Chrome을 `--remote-debugging-pipe`로 조작한다(디버깅 포트 없음).
+- 격리: Chrome 전체를 `sandbox-exec` 안에서 실행한다. 확인 대상 포트 하나만 접근할 수 있다. 이 때문에 Chrome 자체 샌드박스는 끈다(중첩 불가). 서버 명령은 작업본 사본에서 별도 샌드박스로 실행한다.
+- 판정: 페이지 응답 실패, 처리되지 않은 스크립트 오류, 빈 화면, 응답 없음만 실패로 본다. 외부 주소가 차단된 페이지의 스크립트 오류는 차단의 영향일 수 있어 참고 사항으로만 남긴다. 검사를 실행하지 못하면 코드를 고치지 않고 멈춘다.
+- `python3 -m unittest discover -s tests`: 443개 통과 (추가 전 430개). `tests/test_browser_check.py`는 실제 Chrome 159로 접근 차단, 숨김 파일·심볼릭 링크 차단, 멈춘 페이지, 서버 사본, 전체 흐름을 확인한다.
+- `node scripts/workspace_browser_smoke.cjs`: 6개 통과(모의 CLI, 실제 Chrome). 회귀 확인: `workspace_confirm_smoke` 7개, `workspace_app_smoke` 36개, `workspace_reports_smoke` 10개, `workflow_smoke` 통과.
+- 실제 모델(`scripts/real_browser_check.py`, 각 1회): Claude Code와 Codex 모두 코드와 글 보고서에 없고 캡처에만 보이는 번호를 정확히 읽었다.
+- `scripts/remote_execution_smoke.cjs`는 이 변경 전부터 실패한다. 이전 화면 구조를 기준으로 작성되어 있어 갱신이 필요하다.
+- **미검증**: 실제 프로젝트에서의 전체 흐름, 실제 원격 Mac에서의 실행, `npm` 개발 서버(작업본에 `node_modules`가 없으면 실행되지 않음), Ollama(캡처 없이 글 보고서만 전달). 원격 실행의 캡처 이미지는 Main 화면에 표시하지 않는다.

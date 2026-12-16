@@ -233,7 +233,7 @@ class WorkflowTests(fixture.ExecutionTests):
     def test_full_workflow_verified_apply_and_exact_snapshot(self):
         task,flow,data=self.flow();result=self.complete_flow(flow)
         self.assertEqual(result['status'],'awaiting_approval',result)
-        self.assertEqual([a['stage'] for a in result['attempts']],list(w.STAGES[1:]))
+        self.assertEqual([a['stage'] for a in result['attempts']],[s for s in w.STAGES[1:] if s!='browser'])
         self.assertEqual((self.project/'app.py').read_text(),'ANSWER=0\n')
         self.assertEqual(self.engine.create(task['id'],data)['id'],flow['id'])
         evidence=self.engine.diff(flow['id']);self.assertIn('ANSWER=42',evidence['patch'])

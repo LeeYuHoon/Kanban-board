@@ -12,7 +12,7 @@ from .git_setup import REPORT_FOLDERS
 from .workspace_artifacts import answers, patch_bytes
 
 FOLDER = REPORT_FOLDERS[1]
-ROLE = dict(plan='설계', code='구현', test='테스트', review='검수', preparation='작업 준비', validate='검증 명령')
+ROLE = dict(plan='설계', code='구현', test='테스트', review='검수', preparation='작업 준비', validate='검증 명령', browser='브라우저 확인')
 TOOL = dict(claude='Claude Code', codex='Codex', ollama='Ollama', validator='검증 명령')
 STATUS = dict(running='진행 중', waiting_capacity='실행 대기', paused='일시정지', needs_model='담당 선택 필요', awaiting_plan='계획 확인 필요',
               awaiting_approval='변경 확인 필요', applying='반영 중', applied='원본 반영 완료', cancelled='종료됨', failed='실패',
@@ -115,6 +115,10 @@ def build(store, task_id):
             lines += ['- 검수 판단: ' + ('결함 없음 · AI가 확인하지 못한 항목은 사용자가 직접 확인' if flow['review'].get('confirmed_by_user') else '승인'), ''] + _quote(str(flow['review']['summary']))
         elif flow.get('feedback'):
             lines += ['- 최근 검증·검수 결과:', ''] + _quote(flow['feedback'][-3000:])
+        if flow.get('browser'):
+            from . import browser_check
+            past = '' if browser_check.current(flow) else ' (이후 코드가 바뀜)'
+            lines += ['', '### 브라우저 확인' + past, ''] + _quote(browser_check.describe(flow['browser']))
         pending = flow.get('unverified_pending') if flow['status'] == 'paused' else None
         if pending:
             lines += ['', '### AI가 확인하지 못한 항목 (직접 확인 대기)', ''] + ['- %s — %s' % (_cell(i['item']), _cell(i['reason'] or '이유 없음')) for i in pending['result']['unverified']]

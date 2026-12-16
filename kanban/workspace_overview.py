@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from . import collaboration as c
+from . import browser_check, collaboration as c
 
 API = 2  # Bumped when the screens need a newer server; the page shows "server update required".
 ATTENTION = ('awaiting_plan', 'paused', 'needs_model', 'awaiting_approval', 'needs_review', 'failed', 'interrupted')
@@ -266,17 +266,22 @@ def storage(store, budget=2.0):
 def project_settings(store, board_id):
     store.board(board_id)
     saved = store.setting('project_validation:' + board_id)
-    return {'board_id': board_id, 'validation': json.loads(saved) if saved else None}
+    browser = store.setting('project_browser:' + board_id)
+    return {'board_id': board_id, 'validation': json.loads(saved) if saved else None,
+            'browser': json.loads(browser) if browser else None, 'browser_available': browser_check.chrome() is not None}
 
 
 def save_project_settings(store, data):
-    if set(data) != {'board_id', 'validation'}:
+    if set(data) - {'browser'} != {'board_id', 'validation'}:
         raise ValueError('프로젝트 검증 기준 요청이 올바르지 않습니다.')
     store.board(data['board_id'])
     validation = data['validation']
     if validation is not None:
         from .validation_worker import arguments
         arguments(validation)
+    if 'browser' in data:
+        browser = browser_check.config(data['browser'])
+        store.set_setting('project_browser:' + data['board_id'], None if browser is None else json.dumps(browser, ensure_ascii=False))
     store.set_setting('project_validation:' + data['board_id'],
                       None if validation is None else json.dumps(validation, ensure_ascii=False))
     return project_settings(store, data['board_id'])

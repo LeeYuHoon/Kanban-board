@@ -377,7 +377,9 @@ class Gateway:
         return state
 
     def create_flow(self,task_id,data):
-        if not {'id','revision','validation','max_retries'}<=set(data) or set(data)-{'id','revision','validation','max_retries','max_seconds','max_runs','preparation'}:raise ValueError('자동 협업 요청 오류')
+        if not {'id','revision','validation','max_retries'}<=set(data) or set(data)-{'id','revision','validation','max_retries','max_seconds','max_runs','preparation','browser'}:raise ValueError('자동 협업 요청 오류')
+        from .browser_check import config
+        config(data.get('browser'))
         from .validation_worker import arguments
         if type(data.get('preparation',False)) is not bool:raise ValueError('작업 준비 설정을 확인하세요.')
         arguments(data['validation'])

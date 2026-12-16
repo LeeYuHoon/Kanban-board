@@ -105,7 +105,11 @@ class RemoteExecutionTests(unittest.TestCase):
         (self.project/'app.py').write_text('ANSWER=0\n')
         (self.project/'test_app.py').write_text('import unittest\nfrom app import ANSWER\nclass Test(unittest.TestCase):\n def test_answer(self):self.assertEqual(ANSWER,42)\n')
         r.git(self.project,'add','.');r.git(self.project,'commit','-m','test')
-        task=self.task();state=self.gateway.create_flow(task['id'],dict(id=uuid.uuid4().hex,revision=1,validation=['python3','-m','unittest','test_app'],max_retries=0,max_seconds=120,max_runs=8))
+        from kanban import browser_check
+        browser={'browser':dict(paths=[],command=None)} if browser_check.chrome() else {}
+        task=self.task();data=dict(id=uuid.uuid4().hex,revision=1,validation=['python3','-m','unittest','test_app'],max_retries=0,max_seconds=120,max_runs=8,**browser)
+        with self.assertRaises(ValueError):self.gateway.create_flow(task['id'],dict(data,browser=dict(paths=['x'],command=None)))
+        state=self.gateway.create_flow(task['id'],data)
         self.assertEqual(state['max_seconds'],120);self.assertEqual(state['max_runs'],8)
         deadline=time.monotonic()+25
         while time.monotonic()<deadline:
@@ -115,7 +119,8 @@ class RemoteExecutionTests(unittest.TestCase):
             if state['status'] not in workflows.ACTIVE:break
             time.sleep(.1)
         self.assertEqual(state['status'],'awaiting_approval',state)
-        self.assertEqual(len(r.listing(self.main,task['id'])),5)
+        self.assertEqual(len(r.listing(self.main,task['id'])),6 if browser else 5)
+        if browser:self.assertIn('건너뛰었습니다',state['browser']['skipped'],'the remote computer ran the check and Main received the report')
         with self.assertRaises(ValueError) as refused:self.gateway.flow_action(state['id'],'confirm',data={'pending':'0'*32,'items':[]})
         self.assertIn('직접 확인을 기다리는 단계가 아닙니다',str(refused.exception),'the request reaches the remote engine')
         evidence=self.gateway.flow_action(state['id'],'diff')

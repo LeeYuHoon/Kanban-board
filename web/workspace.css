@@ -551,3 +551,17 @@ a.button:hover{border-color:#6c816e;background:#293b2e}
 .pm-ask label{display:grid;gap:5px}
 .pm-ask textarea{width:100%}
 .pm-ask .actions .muted{margin-right:auto}
+.browser-fields{display:grid;gap:10px;margin:8px 0 4px}
+.browser-fields[hidden]{display:none}
+.browser-fields label{display:grid;gap:5px}
+.browser-fields textarea{width:100%;min-height:64px}
+.browser-pages{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start}
+.browser-page{display:grid;gap:8px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px}
+.browser-page b{overflow-wrap:anywhere}
+.browser-page .tag{flex:none}
+.browser-page ul{margin:0;padding-left:18px;overflow-wrap:anywhere;font-size:13px}
+.browser-shot{display:block;height:260px;overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#fff}
+.browser-shot img{display:block;max-width:100%;margin:0 auto}
+.browser-check,.flow-question .check{white-space:normal;align-items:flex-start;margin:10px 0}
+.browser-check span,.flow-question .check span{flex:1;min-width:0;overflow-wrap:anywhere}
+.flow-question .check{margin:0}

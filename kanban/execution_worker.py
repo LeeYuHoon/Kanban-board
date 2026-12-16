@@ -16,6 +16,8 @@ from .store import Store, now
 
 def command(run):
     edit = run['mode'] == 'worktree' and run.get('write_allowed',1)
+    if run['tool'] == 'validator' and run['validation_args'].startswith('{'):
+        return [sys.executable,'-m','kanban.browser_check',run['validation_args'],run['base_commit'] or '',run['browser_folder']]
     if run['tool'] == 'validator':
         return [sys.executable,'-m','kanban.validation_worker',run['validation_args']]
     if run['tool'] == 'ollama':
@@ -33,6 +35,8 @@ def command(run):
         for index,server in enumerate(run.get('mcp_servers',[])):
             prefix='mcp_servers.'+server['name']
             args+=['-c',prefix+'.command='+json.dumps(sys.executable),'-c',prefix+'.args='+json.dumps([str(Path(__file__).with_name('mcp_launcher.py')),run['mcp_config'],str(index)]),'-c',prefix+'.default_tools_approval_mode="approve"','-c',prefix+'.required=true','-c',prefix+'.enabled=true','-c',prefix+'.startup_timeout_sec=20','-c',prefix+'.tool_timeout_sec=20']
+        if run.get('images'):
+            args.append('--image=' + ','.join(run['images']))
         return args + ['-']
     args = [executable('claude'), '--print', '--output-format', 'stream-json', '--verbose',
             '--include-partial-messages', '--safe-mode', '--restricted', '--strict-mcp-config',
@@ -41,6 +45,8 @@ def command(run):
             '--tools', 'Read,Glob,Grep,Edit,Write' if edit else 'Read,Glob,Grep',
             '--allowedTools', 'Read,Glob,Grep,Edit,Write' if edit else 'Read,Glob,Grep',
             '--max-turns', '30', '--prompt-suggestions', 'false']
+    if run.get('images'):  # read access to this one report folder, nothing else outside the work copy
+        args += ['--add-dir', str(Path(run['images'][0]).parent)]
     if run['effort'] != 'default':
         args += ['--effort', run['effort']]
     if run['model']:
@@ -141,6 +147,9 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
 
     try:
         workspace = prepare(store, run)
+        from . import browser_check
+        run['base_commit'],run['browser_folder']=runs.detail(store,run_id)['base_commit'],str(browser_check.folder(store,run_id))
+        run['images']=browser_check.images(store,run)
         from .tool_runtime import descriptors
         run['mcp_servers']=descriptors(store,json.loads(run.get('manifest_snapshot') or '{}'),run['role'])
         if run['mcp_servers']:

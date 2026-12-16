@@ -195,7 +195,9 @@ class Manager:
                           and group.get('parent')==data.get('parent') and any(member['run_id']==run_id and member['assignment']==selected for member in group.get('members',[])))
             if validation_args is not None:
                 from .validation_worker import arguments
-                validation_args=arguments(validation_args)
+                from .browser_check import config
+                # A dict is the app's own browser check, a list is the user's validation command.
+                validation_args=config(validation_args) if isinstance(validation_args,dict) else arguments(validation_args)
                 selected={'tool':'validator','model':'','effort':'default'}
             else:
                 if selected['tool'] != 'ollama':
