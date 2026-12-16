@@ -526,10 +526,10 @@ class Manager:
         No web access: it may use only what the report already says."""
         if not isinstance(data, dict) or set(data) != {'id'}:
             raise ValueError('리서치 요청이 올바르지 않습니다.')
-        state = detail(self.store, data['id'])
         with self.lock:
             if self.closed:
                 raise ValueError('서버가 종료 중입니다.')
+            state = detail(self.store, data['id'])
             if state['status'] != 'succeeded' or not state.get('report'):
                 raise ValueError('완료된 리서치만 AI로 다시 구성할 수 있습니다.')
             if state.get('digest_status') == 'running':
@@ -545,8 +545,8 @@ class Manager:
                 args = self.command_factory(assignment['tool'], assignment['model'], assignment['effort'], None, False)
             except Exception as exc:
                 raise ValueError(str(exc) or 'CLI를 찾지 못했습니다.') from None
-            state.update(digest_status='running', digest_error=None)
-            _save(self.store, state, touch=False)
+            # Only these fields: a follow-up answer may be saved at the same time.
+            state = self._patch(state['id'], lambda record: record.update(digest_status='running', digest_error=None))
             thread = threading.Thread(target=self._compose, args=(state['id'], assignment['tool'], args), daemon=True)
             self.threads['digest:' + state['id']] = thread
             thread.start()
@@ -735,13 +735,13 @@ class Manager:
         minutes = data.get('minutes', DEFAULT_MINUTES)
         if isinstance(minutes, bool) or minutes not in MINUTES:
             raise ValueError('실행 시간 제한은 ' + ', '.join(map(str, MINUTES)) + '분 중에서 고르세요.')
-        state = detail(self.store, data['id'])
         changed = self._assignment(data['assignment']) if 'assignment' in data else None
-        if changed and changed['tool'] != state['assignment']['tool']:
-            raise ValueError('이어서 할 때는 AI 도구를 바꿀 수 없습니다. 대화 기록이 그 도구에만 있습니다. 모델과 추론 노력은 바꿀 수 있습니다.')
         with self.lock:
             if self.closed:
                 raise ValueError('서버가 종료 중입니다.')
+            state = detail(self.store, data['id'])
+            if changed and changed['tool'] != state['assignment']['tool']:
+                raise ValueError('이어서 할 때는 AI 도구를 바꿀 수 없습니다. 대화 기록이 그 도구에만 있습니다. 모델과 추론 노력은 바꿀 수 있습니다.')
             if state['status'] in ACTIVE:
                 return state
             if state['status'] not in UNFINISHED:

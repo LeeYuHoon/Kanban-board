@@ -236,6 +236,8 @@ await step('완료한 작업을 보관해도 진행률이 유지되고 보관됨
  assert.equal((await json('collaboration/tasks/'+made.id,'PATCH',{revision:made.revision,archived:true})).status,200);
  assert.deepEqual((await board()).summary,before);assert.ok(before.done>=1);
  await open();assert.match(await row('반영한 작업').textContent(),/완료.*보관됨/s);assert.equal(await row('반영한 작업').locator('[data-pm=plan]').count(),0);
+ const cards=(await page.locator('.stat-grid .stat').allTextContents()).join(' | ');assert.match(cards,new RegExp('보관한 완료 1개 포함'+before.all+' '));assert.match(cards,new RegExp('완료'+before.done+'$'));
+ await page.setViewportSize({width:390,height:800});assert.ok(await page.evaluate(()=>document.scrollingElement.scrollWidth<=innerWidth+1));await page.setViewportSize({width:1440,height:900});
  if(shots)await page.screenshot({path:path.join(out,'pm-archived.png'),fullPage:true});
 });
 await step('콘솔·페이지 오류 없음',async()=>{assert.equal(errors.join('\n'),'');});

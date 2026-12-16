@@ -2,13 +2,16 @@
 given to the planning AI, and the HTTP surface."""
 import copy
 import json
+import os
 import tempfile
 import threading
+import time
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest import mock
 
 from kanban import collaboration as c, project_manager as pm, workflows, workspace_overview as w
 from kanban.server import Server, handler
@@ -281,6 +284,17 @@ class BoardTests(Base):
         item = self.item(feature)
         self.assertEqual((item['state'], item['depends_on'][0]['archived']), ('blocked', True))
         self.assertEqual([r['kind'] for r in self.view()['risks']], ['archived_prerequisite'])
+
+    def test_report_is_dated_in_local_time(self):
+        before = os.environ.get('TZ')
+        def restore():
+            os.environ.pop('TZ', None) if before is None else os.environ.update(TZ=before)
+            time.tzset()
+        self.addCleanup(restore)
+        os.environ['TZ'] = 'Asia/Seoul'
+        time.tzset()
+        with mock.patch.object(pm, 'now', lambda: '2026-12-16T16:00:00+00:00'):
+            self.assertIn('진행 보고 (2026-12-17)', self.view()['report'])
 
     def test_report_lists_each_section_from_stored_state(self):
         epic, done, decision, ready, blocked = self.epic('결제'), self.task('완료 작업'), self.task('결정 작업'), self.task('시작 작업'), self.task('대기 작업')

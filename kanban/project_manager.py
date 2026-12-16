@@ -322,7 +322,7 @@ EPIC_STATUS = {'empty': '작업 없음', 'done': '완료', 'attention': '내 확
 
 def _report(name, summary, epics, tasks, queue, risks):
     """Plain-text status report built only from stored state; no model writes it."""
-    lines = ['# ' + name + ' 진행 보고 (' + now()[:10] + ')', '',
+    lines = ['# ' + name + ' 진행 보고 (' + datetime.fromisoformat(now()).astimezone().strftime('%Y-%m-%d') + ')', '',
              '전체 ' + str(summary['all']) + '개 작업 · 진행률 ' + str(summary['progress']) + '% · '
              + ' · '.join(STATE_NAMES[key] + ' ' + str(summary[key]) for key in STATE_NAMES)]
     if epics:

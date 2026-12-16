@@ -253,6 +253,37 @@ class RunTests(Base):
             with self.assertRaises(ValueError):
                 self.manager.compose(bad)
 
+    def test_what_is_saved_while_a_digest_starts_is_kept(self):
+        state = self.run_research(tool='codex')
+        turn = dict(id='t', question='질문', answer='답', status='done', searches=0, seconds=1, usage=None, created_at=state['created_at'], finished_at=state['created_at'],
+                    assignment=state['assignment'])
+        original = self.manager.command_factory
+        def factory(*args):   # a follow-up answer arrives after compose read the record
+            self.manager._patch(state['id'], lambda record: record.update(thread=[turn]))
+            return original(*args)
+        self.manager.command_factory = factory
+        self.assertEqual(len(self.manager.compose(dict(id=state['id']))['thread']), 1)
+        self.assertEqual(self.wait_digest(state['id'])['thread'], [turn])
+
+    def test_a_waiting_resume_uses_the_record_as_it_is_when_its_turn_comes(self):
+        self.mode = 'fail'
+        failed = self.run_research(tool='codex')
+        self.assertTrue(failed['session'])
+        errors, commands = [], len(self.sessions)
+        def request():
+            try:
+                self.manager.resume(dict(id=failed['id']))
+            except ValueError as exc:
+                errors.append(str(exc))
+        with self.manager.lock:
+            waiting = threading.Thread(target=request)
+            waiting.start()
+            time.sleep(.3)
+            self.manager._patch(failed['id'], lambda record: record.update(status='succeeded', report='다른 창에서 끝남'))
+        waiting.join(timeout=5)
+        self.assertEqual((len(errors), len(self.sessions)), (1, commands))
+        self.assertEqual(research.detail(self.store, failed['id'])['report'], '다른 창에서 끝남')
+
     def test_only_a_finished_report_is_rebuilt(self):
         self.mode = 'fail'
         failed = self.run_research(tool='codex')

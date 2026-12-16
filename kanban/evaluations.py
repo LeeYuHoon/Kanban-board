@@ -19,11 +19,8 @@ def usage(store,attempts):
     for _,run in attempts:
         if run['tool']=='validator':continue
         measured=False
-        with store.connect() as db:rows=db.execute("SELECT text FROM workspace_run_output WHERE run_id=? AND channel='stdout' ORDER BY seq",(run['id'],)).fetchall()
-        for row in rows:
-            try:event=json.loads(row[0])
-            except ValueError:continue
-            if not isinstance(event,dict) or event.get('type') not in ('turn.completed','result'):continue
+        for event in executions.events(store,run['id']):
+            if event.get('type') not in ('turn.completed','result'):continue
             data=event.get('usage',{})
             if not isinstance(data,dict):continue
             values=[data.get('input_tokens'),data.get('output_tokens')]

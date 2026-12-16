@@ -167,7 +167,8 @@ def overview(store, board=''):
     if not isinstance(board, str) or len(board) > 128:
         raise ValueError('프로젝트 필터가 올바르지 않습니다.')
     with store.connect() as db:
-        scope = [item for item in _enriched(db, False) if not board or item['board_id'] == board]
+        scope = _enriched(db, False, board)
+        finished = [item['board_id'] for item in _enriched(db, True, board) if item['phase'] == 'done']
         titles = {item['id']: item for item in scope}
         activity = []
         if titles:
@@ -202,6 +203,10 @@ def overview(store, board=''):
         bucket = per_board.setdefault(item['board_id'], dict.fromkeys(('all', *PHASES), 0))
         bucket['all'] += 1
         bucket[item['phase']] += 1
+    # Finished work that was archived: still part of what a project has done, as on its PM board.
+    for board_id in finished:
+        bucket = per_board.setdefault(board_id, dict.fromkeys(('all', *PHASES), 0))
+        bucket['archived_done'] = bucket.get('archived_done', 0) + 1
     return {'attention': [item for item in scope if item['phase'] == 'attention'][:20],
             'activity': activity[:10], 'boards': per_board, 'api': API}
 

@@ -103,6 +103,27 @@ class PhaseAndFilterTests(Base):
         item = w.tasks(self.store)['tasks'][0]
         self.assertEqual((item['phase'], item['flow_status'], item['flow_stage']), ('running', None, None))
 
+    def test_token_usage_survives_an_answer_stored_in_several_rows(self):
+        from kanban import evaluations, executions
+        task = self.task()
+        run = self.run_row(task, 'succeeded')
+        event = dict(type='result', result='긴 답변 ' * 8000, usage=dict(input_tokens=10, output_tokens=20, cache_creation_input_tokens=30, cache_read_input_tokens=40))
+        executions.append(self.store, run, 'stdout', json.dumps(dict(type='system')) + '\n')
+        executions.append(self.store, run, 'stdout', 'not json\n' + json.dumps(event, ensure_ascii=False) + '\n')
+        self.assertEqual(evaluations.usage(self.store, [('code', dict(id=run, tool='claude'))]), 100)
+        self.assertEqual([e['type'] for e in executions.events(self.store, run)], ['system', 'result'])
+        silent = self.run_row(task, 'succeeded')
+        self.assertIsNone(evaluations.usage(self.store, [('code', dict(id=run, tool='claude')), ('review', dict(id=silent, tool='codex'))]))
+
+    def test_archived_finished_work_is_counted_for_its_project(self):
+        done, dropped, left = self.task('끝냄'), self.task('그만둠'), self.task('남음')
+        self.flow_row(done, 'applied')
+        for task in (done, dropped):
+            c.update(self.store, task['id'], dict(revision=task['revision'], archived=True))
+        for scope in ('', self.board['id']):
+            counts = w.overview(self.store, scope)['boards']
+            self.assertEqual(counts, {self.board['id']: dict(all=1, running=0, attention=0, done=0, ready=1, archived_done=1)})
+
     def direct(self, task, status, edits, created=None):
         run = self.run_row(task, status, created=created)
         with self.store.connect() as db:

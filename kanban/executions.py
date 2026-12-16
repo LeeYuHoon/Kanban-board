@@ -100,6 +100,19 @@ def tail(store, run_id, limit=1500000):
     return ''.join(reversed(parts))
 
 
+def events(store, run_id):
+    """Every JSON event of a run. A long line is stored in several rows (see `append`), so rows are joined first."""
+    with store.connect() as db:
+        rows = db.execute("SELECT text FROM workspace_run_output WHERE run_id=? AND channel='stdout' ORDER BY seq", (run_id,)).fetchall()
+    for line in ''.join(row['text'] for row in rows).split('\n'):
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            yield value
+
+
 def append(store, run_id, channel, text):
     # Chunk rather than truncate: all received output remains retrievable.
     with store.connect() as db:
