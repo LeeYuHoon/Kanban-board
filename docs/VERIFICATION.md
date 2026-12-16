@@ -640,5 +640,6 @@ Git에는 테스트 코드와 이 문서만 남기고, QA 데이터와 이미지
 - `python3 -m unittest discover -s tests`: 472개 통과. 자동 진행의 목표·승인한 계획 이미지가 이후 단계 AI에 전달됨, 원격 전송 1회, 이미지를 볼 수 있는·없는 Ollama 모델, 누락·초과 안내를 포함한다.
 - 화면 점검: `workspace_app_smoke` 37개, `workspace_confirm_smoke` 8개, `workspace_browser_smoke` 8개, `workspace_reports_smoke` 10개, `workflow_smoke` 통과. 실제 화면에서 붙여넣은 곳은 대화와 작업 목표이며, 다른 입력칸은 같은 공통 코드를 쓴다.
 - 실제 모델(`scripts/real_image_check.py`, 각 1회): Claude와 Codex 모두 대화, 이어받기, 작업 목표, 리서치 명령과 그 후속 질문에서 이미지를 읽었다. 이어받기부터는 이미지에만 있는 다섯 자리 숫자로 확인했다. 리서치는 웹 검색을 끄고 시험했다.
+- `remote_execution_smoke` 통과. 바뀐 설정 주소와 대화 탭에 맞게 고쳤고, 256KB가 넘는 붙여넣은 이미지가 별도 프로세스의 원격 수신부로 한 번만 전송되는 것을 추가했다(같은 Mac 안의 모의 원격).
 - `execution_smoke` 통과. 서버 재시작 뒤 실행 권한이 끊긴다고 가정하던 오래된 단언을 현재 동작(권한 유지, 중단된 실행은 자동으로 다시 시작하지 않음)에 맞게 고쳤다.
 - **미검증**: 실제 macOS 클립보드에서 ⌘V로 붙여넣기, 실제 원격 Mac으로 전송, 실제 Ollama 이미지 모델, 실제 모델로 자동 진행 전체를 이미지와 함께 실행.
