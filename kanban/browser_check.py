@@ -128,6 +128,9 @@ def describe(report):
         lines.append('- %s · %s · %s' % (page['path'], LABEL[page['viewport']], '문제 발견' if page['problems'] else '오류 없음 (참고 사항 확인)' if page['notes'] else '오류 없음'))
         if page.get('title'):
             lines.append('  제목: ' + page['title'])
+        if page.get('measured'):   # Always the numbers: without them a reviewer stops to ask whether 0 or 1px is cut off.
+            screen, content = page['measured']['screen'], page['measured']['content']
+            lines.append('  가로 폭(잰 값): 화면 %dpx, 내용 %dpx, 넘침 %dpx' % (screen, content, content - screen))
         lines += ['  문제: ' + text for text in page['problems']]
         lines += ['  참고: ' + text for text in page['notes']]
         if page.get('screenshot'):
@@ -151,6 +154,8 @@ def context(store, state):
         text += '캡처 폴더: ' + str(folder(store, report['run_id'])) + '\n'
         text += '캡처 이미지를 직접 보고 배치·글자 잘림·겹침·한글 표시를 판단하세요. 이미지를 볼 수 없다면 본 것처럼 쓰지 마세요.\n'
     text += '이 결과로 확인된 항목(화면 표시, 모바일 폭, 스크립트 오류)은 확인하지 못한 항목으로 보고하지 마세요. '
+    if any(page.get('measured') for page in report['pages']):
+        text += '가로 폭은 페이지를 연 직후 브라우저가 잰 값이니 가로 넘침은 이 숫자로 판단하고, 사용자에게 다시 재 달라고 하지 마세요. '
     if any(page.get('clicks') for page in report['pages']):
         return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
                        '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. 글자 입력, 끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
@@ -416,7 +421,7 @@ if(below||right){const way=below?s.overflowY:s.overflowX;hidden.push({name:name(
 }}
 return {title:document.title.slice(0,200),text:(document.body?.innerText||'').trim().length,
 visual:all.some(e=>/^(IMG|SVG|CANVAS|VIDEO|INPUT|BUTTON|TEXTAREA|SELECT|IFRAME)$/i.test(e.tagName)&&seen(e))||all.some(e=>getComputedStyle(e).backgroundImage!=='none'&&seen(e)),
-hidden,overflow,wide:overflow>1?all.filter(e=>seen(e)&&e.getBoundingClientRect().right+scrollX>width+1).slice(0,5).map(name):[],
+hidden,screen:width,overflow,wide:overflow>1?all.filter(e=>seen(e)&&e.getBoundingClientRect().right+scrollX>width+1).slice(0,5).map(name):[],
 broken:[...document.images].filter(i=>i.complete&&!i.naturalWidth&&(i.getAttribute('src')||'')).slice(0,5).map(i=>i.getAttribute('src').slice(0,200)),
 viewport:!!document.querySelector('meta[name=viewport]'),height:Math.max(root.scrollHeight,document.body?.scrollHeight||0)};})()'''
 
@@ -508,6 +513,7 @@ def inspect(browser, origin, path, viewport, target):
                 page['notes'].append('다른 주소로 이동했습니다: ' + clip(landed, 200))
     if measured:
         page['title'] = measured['title']
+        page['measured'] = dict(screen=measured['screen'], content=measured['screen'] + measured['overflow'])
         if not measured['text'] and not measured['visual']:
             errors.append('화면이 비어 있습니다.')
         if measured['overflow'] > 1:
