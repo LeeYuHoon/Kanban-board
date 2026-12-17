@@ -9,6 +9,7 @@ import time
 import uuid
 from . import collaboration as c, executions as runs, workflows, policies, task_routing
 from .git_setup import REPORT_FOLDERS
+from .parallel_reviews import SEVERITY,notes
 from .remote_graph import CHILD_GOAL
 from .workspace_artifacts import capture, patch_bytes, answers, settled
 from .validation_worker import arguments
@@ -301,7 +302,7 @@ class Engine:
                     if not state.get('integration_run'):
                         validating=state['status']=='validating'
                         identifier=state.setdefault('pending_integration_run',uuid.uuid4().hex);self.save(state)
-                        run=self.runner.start(state['integration_task'],dict(id=identifier,role='test' if validating else 'review',revision=1,mode='read-only'),validation_args=state['validation'] if validating else None,write_allowed=False,context='' if validating else (NO_TESTS_TEXT if state.get('no_tests') else '')+'검수 결과를 JSON 하나로 답하세요: {"approved": true 또는 false, "summary": "판단 근거"}. 통합 목표와 프로그램 검증 결과를 확인하세요.')
+                        run=self.runner.start(state['integration_task'],dict(id=identifier,role='test' if validating else 'review',revision=1,mode='read-only'),validation_args=state['validation'] if validating else None,write_allowed=False,context='' if validating else (NO_TESTS_TEXT if state.get('no_tests') else '')+'검수 결과를 JSON 하나로 답하세요: {"approved": true 또는 false, "summary": "판단 근거"}. 통합 목표와 프로그램 검증 결과를 확인하세요. 아래 기준으로 low인 지적만 있으면 approved는 true로 하고 summary에 그 지적을 적으세요.\n'+SEVERITY)
                         state.update(integration_run=run['id']);state.pop('pending_integration_run',None);self.save(state);return
                     run=runs.detail(self.store,state['integration_run'])
                     if run['status'] in runs.ACTIVE or run['id'] in self.runner.children:return
@@ -322,7 +323,7 @@ class Engine:
                         if node.get('remote_board_id') and not node.get('artifact_workspace'):self.collect_remote(state,node)
                         node['run_id']=flow['parent']
                         node['verified_digest']=capture(self.node_run(node)['workspace'])['digest'] if node.get('remote_board_id') else flow['verified_digest']
-                        self.scoped(node);node['status']='done'
+                        self.scoped(node);node['status']='done';node['notes']=notes(flow)
                     elif flow['status'] in ('cancelled','failed'):raise ValueError('하위 작업이 종료되었습니다: '+node['id'])
                 if all(n['status']=='done' for n in state['nodes']):
                     workspace=self.worktree(state,'integration-'+uuid.uuid4().hex[:8])

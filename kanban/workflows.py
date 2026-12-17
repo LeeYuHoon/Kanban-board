@@ -122,8 +122,17 @@ def rejection_text(feedback):
     try:value=json.loads(feedback)
     except ValueError:return feedback[:1200]
     if not isinstance(value,dict):return feedback[:1200]
-    found=[str(f.get('title',''))+' — '+str(f.get('evidence',''))[:400] for f in value.get('findings') or [] if isinstance(f,dict)]
+    found=['('+str(f.get('severity') or '심각도 없음')+') '+str(f.get('title',''))+' — '+str(f.get('evidence',''))[:400] for f in value.get('findings') or [] if isinstance(f,dict)]
     return '\n  '.join([str(value.get('summary',''))[:500]]+found[:6])
+
+
+LOW_TEXT='severity가 low인 지적은 고치지 말고 그대로 두세요. 남아 있으면 반영 전에 사용자가 보고 정합니다. medium 이상만 고치세요.'
+
+
+def has_low(feedback):
+    try:value=json.loads(feedback)
+    except ValueError:return False
+    return isinstance(value,dict) and any(isinstance(f,dict) and f.get('severity')=='low' for f in value.get('findings') or [])
 
 
 def decisions_text(state):
@@ -232,7 +241,7 @@ class Engine:
 
     def _context(self,state):
         text='자동 협업 단계: '+state['stage']+'\n'
-        from .parallel_reviews import FORMAT
+        from .parallel_reviews import FORMAT, notes_text
         if state['stage']=='preparation':
             from .team_preparation import PROMPT
             text+=PROMPT+'\n허용된 설치·검증 완료 도구 후보 (빈 목록이면 기본 기능 우선):\n'+json.dumps(state.get('tool_candidates',[]),ensure_ascii=False)+'\n'
@@ -245,7 +254,7 @@ class Engine:
         if state['stage']=='plan':text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. 사용자가 확인한 계획만 구현합니다.\n'
         if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
-        if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+facts_text(self.store,state)+browser_check.context(self.store,state)+confirmed_text(state)
+        if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+facts_text(self.store,state)+browser_check.context(self.store,state)+confirmed_text(state)+notes_text(state)
         if state['stage'] in ('code','test','review'):text+=decisions_text(state)
         if state.get('asked_again')==state['stage']:text+='직전 답에서 판정 JSON을 읽지 못했습니다. 설명 문장 없이 위 형식의 JSON 하나만 답하세요.\n'
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
@@ -273,7 +282,9 @@ class Engine:
 
     def _retry(self,state,feedback):
         state['feedback']=feedback[-12000:]
-        if state.get('stage') in ('test','review'):remember(state,{'test':'테스트 담당','review':'검수 담당'}[state['stage']],rejection_text(feedback))
+        if state.get('stage') in ('test','review'):
+            remember(state,{'test':'테스트 담당','review':'검수 담당'}[state['stage']],rejection_text(feedback))
+            if has_low(feedback):state['feedback']+='\n'+LOW_TEXT
         fingerprint=hashlib.sha256(feedback.strip().encode()).hexdigest()
         history=state.setdefault('failure_fingerprints',[]);history.append(fingerprint)
         if len(history)>=2 and history[-1]==history[-2]:
@@ -331,6 +342,7 @@ class Engine:
                 state.update(status='needs_model' if run.get('failure_kind') in ('quota','rate_limit') else 'paused',error=run.get('error') or 'AI 실행이 완료되지 않았습니다. 담당을 선택해 이어받을 수 있습니다.')
                 self._save(state);return
             snapshot=capture(run['workspace'])
+            from .parallel_reviews import keep_notes
             if state['stage']=='preparation':
                 from .team_preparation import parse
                 try:brief=parse(answers(self.store,run['id'],final_only=True),state['roles'])
@@ -380,12 +392,14 @@ class Engine:
                 result=self._verdict(state,run)
                 if not result:return
                 if result['verdict']=='fail':self._retry(state,json.dumps(result,ensure_ascii=False));return
+                keep_notes(state,'test',result['findings'])
                 if result['verdict']=='unverified':self.await_check(state,result);return
                 state['feedback']=result['summary']
             if state['stage']=='review':
                 review=self._verdict(state,run)
                 if not review:return
                 if review['verdict']=='fail':self._retry(state,json.dumps(review,ensure_ascii=False));return
+                keep_notes(state,'review',review['findings'])
                 if review['verdict']=='unverified':self.await_check(state,review);return
                 state.update(status='awaiting_approval',review=review,error=None)
             else:
@@ -546,7 +560,7 @@ class Engine:
         if capture(run['workspace'])['digest']!=state['verified_digest']:raise c.Conflict('확인·검증 이후 작업본이 변경되었습니다.')
         patch=patch_bytes(run)
         state['approved_version']=dict(patch_file=self._artifact(state['id'],'-approved',patch),kept_at=now(),
-            values={key:state.get(key) for key in ('parent','verified_digest','review','validation_result','browser')})
+            values={key:state.get(key) for key in ('parent','verified_digest','review','validation_result','browser','notes')})
 
     def restore(self,identifier,data):
         """Give up an unfinished revision and return to the version that had passed every check."""

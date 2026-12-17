@@ -9,10 +9,12 @@ from pathlib import Path
 
 from . import attachments, collaboration as c, executions as runs, report_html, workflows
 from .git_setup import REPORT_FOLDERS
+from .parallel_reviews import notes
 from .workspace_artifacts import answers, patch_bytes
 
 FOLDER = REPORT_FOLDERS[1]
 ROLE = dict(plan='설계', code='구현', test='테스트', review='검수', preparation='작업 준비', validate='검증 명령', browser='브라우저 확인')
+SEVERITIES = {'critical': '매우 높음', 'high': '높음', 'medium': '중간', 'low': '낮음'}
 VALIDATION = {'pass': '통과', 'empty': '실행된 테스트 0건 (통과로 세지 않음)', 'fail': '실패'}
 TOOL = dict(claude='Claude Code', codex='Codex', ollama='Ollama', validator='검증 명령')
 STATUS = dict(running='진행 중', waiting_capacity='실행 대기', paused='일시정지', needs_model='담당 선택 필요', awaiting_plan='계획 확인 필요',
@@ -128,6 +130,8 @@ def build(store, task_id):
             for entry in flow['confirmations']:
                 past = '' if entry['digest'] == flow.get('verified_digest') else ' (이후 코드가 바뀜)'
                 lines += ['- %s%s · %s: %s%s' % (_local(entry['confirmed_at']), past, '이상 없음' if i['result'] == 'ok' else '문제 발견', _cell(i['item']), ' — ' + _cell(i['note']) if i['note'] else '') for i in entry['items']]
+        if notes(flow):
+            lines += ['', '### 고치지 않고 남긴 AI 지적', '', '재구현할 만큼 중요하지 않다고 판단한 지적입니다.', ''] + ['- [%s] %s — %s: %s' % (SEVERITIES.get(n['severity'], n['severity']), _cell(n['title']), _cell(n['file']), _cell(n['evidence'])) for n in notes(flow)]
         if flow.get('error'):
             lines += ['', '**확인이 필요한 상태**: ' + flow['error']]
         if flow.get('revisions'):
