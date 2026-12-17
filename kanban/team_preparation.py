@@ -9,7 +9,7 @@ PROMPT = '''작업 준비 단계입니다. 파일을 수정하지 마세요. 프
 questions 항목은 문자열이거나 {"question":"질문","options":["선택지 2~5개"],"reason":"이 결정이 필요한 이유"} 형식입니다. 선택지를 줄 수 있으면 객체 형식을 쓰세요.
 도구는 기능을 먼저 정하고 전달된 설치·검증 완료 후보 중에서 선택하세요. 기본 파일 읽기·편집·검증 명령만으로 충분하면 tools를 빈 배열로 두세요.
 tools 항목은 {"role":"code","role_ids":["frontend"],"capability":"필요 기능","reason":"사용 목적과 선정 이유","required":false} 형식입니다. role은 plan/code/test/review 중 하나이며 실행 단계입니다. role_ids는 이 도구를 사용할 전문 직군의 id 목록이며 해당 단계에 참여하는 직군만 지정하세요. 단계 공통 도구이면 빈 배열로 둡니다. 외부 도구 없이 기본 기능으로 대체 가능할 때만 required=false로 지정하세요. 필수 도구가 없으면 required=true로 기록하고 임의 설치·권한 확대하지 마세요.
-JSON 객체 하나로만 응답하세요. 아래 형식을 정확히 사용하세요. roles는 1~8개, id는 서로 다른 짧은 문자열, depends_on은 다른 역할 id 배열이며 순환하면 안 됩니다.
+JSON 객체 하나로만 응답하세요. 아래 형식을 정확히 사용하세요. evidence·excluded·questions·tools는 각각 16개 이하, roles는 1~8개, id는 서로 다른 짧은 문자열, depends_on은 다른 역할 id 배열이며 순환하면 안 됩니다.
 code 단계에 참여하는 역할은 선택적으로 files(수정할 프로젝트 상대 경로·패턴 배열, 예: ["web/header.js","web/*.css"])를 지정하세요. 실제로 확인한 경로만 쓰고, 범위가 겹치는 역할은 한 담당이 함께 수행합니다. stage는 plan/code/test/review 중 하나이며 기존 기본 AI를 배정합니다. stages는 참여 단계 목록입니다. objective는 전체 목표, reason은 선정 이유, goal은 역할 목표, scope는 담당 범위, deliverable은 결과물, acceptance는 확인 가능한 완료 조건입니다.
 {"objective":"목표","evidence":["실제로 확인한 파일과 관찰"],"questions":[],"tools":[],"excluded":["제외한 역할과 이유"],"roles":[{"id":"frontend","name":"프론트엔드","reason":"이유","goal":"목표","scope":"범위","deliverable":"결과물","acceptance":"완료 조건","stage":"code","stages":["plan","code"],"depends_on":[]},{"id":"qa","name":"QA","reason":"이유","goal":"목표","scope":"검증 범위","deliverable":"검증 기록","acceptance":"통과 조건","stage":"test","stages":["plan","test"],"depends_on":["frontend"]}]}
 '''
@@ -27,7 +27,8 @@ def parse(raw, assignments):
         if not isinstance(value,list) or len(value)>16:raise ValueError('작업 준비 목록 형식이 잘못되었습니다.')
         return [text(item) for item in value]
     if not isinstance(data,dict) or set(data)-{'tools'}!={'objective','evidence','questions','excluded','roles'}:raise ValueError('작업 준비 응답 필드를 확인하세요.')
-    result={key:texts(data[key]) for key in ('evidence','excluded')}
+    # Notes only: a longer list costs nothing to cut, while failing would stop the whole task.
+    result={key:texts(data[key][:16] if isinstance(data[key],list) else data[key]) for key in ('evidence','excluded')}
     if not isinstance(data['questions'],list) or len(data['questions'])>16:raise ValueError('작업 준비 목록 형식이 잘못되었습니다.')
     details=[]
     for item in data['questions']:
