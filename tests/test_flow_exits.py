@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tests.test_workflows as base
-from kanban import collaboration as c, execution_worker, executions as r, policies, polling, workflows as w
-from kanban.parallel_reviews import parse
+from kanban import collaboration as c, execution_worker, executions as r, policies, polling, task_report, workflows as w
+from kanban.parallel_reviews import notes, parse
 from kanban.workspace_artifacts import capture, patch_bytes
 
 PASS = {'verdict': 'pass', 'summary': 'ok', 'findings': [], 'unverified': []}
@@ -66,6 +66,40 @@ class FlowExitTests(base.WorkflowTests):
         run = flow['attempts'][-1]['run_id']
         r.append(self.store, run, 'stdout', 'x' * 50000 + '\nlast line\n')
         self.assertEqual(r.tail(self.store, run, 100), 'last line\n')
+
+    # --- minor findings ---
+
+    def test_minor_findings_wait_for_the_user_instead_of_using_up_retries(self):
+        task, flow, _ = self.flow()
+        finding = lambda title, severity: dict(title=title, file='app.py:1', severity=severity, evidence='근거 ' + title, reproduction='재현 ' + title)
+        reject = lambda *found: json.dumps(dict(PASS, verdict='fail', summary='요약', findings=list(found)), ensure_ascii=False)
+        rare, wrong, style = finding('드문 입력', 'low'), finding('틀린 값', 'medium'), finding('표현', 'low')
+        flow = self.edit(flow, max_retries=1)
+        # Round 1 has a real defect next to a minor one; after the fix only minor ones are left.
+        replies, prompts, start, real = [reject(wrong, rare), reject(rare), reject(rare, style)], [], self.manager.start, w.answers
+
+        def answer(store, identifier, *args, **kwargs):
+            run = r.detail(store, identifier)
+            return replies.pop(0) if replies and kwargs.get('final_only') and run['role'] in ('test', 'review') else real(store, identifier, *args, **kwargs)
+
+        def record(*args, **kwargs):
+            prompts.append((args[1]['role'], kwargs['context']))
+            return start(*args, **kwargs)
+        with patch.object(w, 'answers', side_effect=answer), patch.object(self.manager, 'start', side_effect=record):
+            flow = self.complete_flow(flow)
+        self.assertEqual((flow['status'], flow['retries']), ('awaiting_approval', 1), flow)
+        self.assertEqual([a['stage'] for a in flow['attempts']], ['plan', 'code', 'validate', 'test', 'code', 'validate', 'test', 'review'])
+        self.assertEqual([(n['title'], n['stage']) for n in notes(flow)], [('드문 입력', 'test'), ('표현', 'review')], 'listed once')
+        fix = [text for role, text in prompts if role == 'code'][1]
+        self.assertIn('low인 지적은 고치지 말고', fix)
+        review = [text for role, text in prompts if role == 'review'][0]
+        self.assertIn('[low] 드문 입력 (app.py:1)', review)
+        self.assertIn('심각도 기준', review)
+        self.assertIn('[낮음] 드문 입력 — app.py:1: 근거 드문 입력', str(task_report.build(self.store, task['id'])))
+        # Choosing to fix them is an ordinary revision request; the old notes belong to the old code.
+        flow = self.engine.revise(flow['id'], {'feedback': '드문 입력도 고쳐 주세요.'})
+        self.assertEqual(notes(flow), [])
+        self.assertNotIn('low인 지적은', flow['feedback'])
 
     # --- work copies ---
 

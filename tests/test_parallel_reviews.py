@@ -156,6 +156,11 @@ class ParallelReviewTests(unittest.TestCase):
         self.assertEqual(answer(verdict='unverified',unverified=['x'],findings=[high])['verdict'],'fail','a real defect wins')
         self.assertEqual(answer(verdict='pass',approved=False)['verdict'],'fail')
         self.assertEqual(answer(approved=False,unverified=['x'])['verdict'],'fail')
+        low=dict(high,severity='low');medium=dict(high,severity='medium')
+        kept=answer(verdict='fail',findings=[low,low]);self.assertEqual((kept['verdict'],kept['approved'],len(kept['findings'])),('pass',True,2),'minor findings alone are no reason to code again')
+        self.assertEqual(answer(verdict='fail',findings=[low],unverified=['x'])['verdict'],'unverified')
+        self.assertEqual(answer(verdict='fail',findings=[low,medium])['verdict'],'fail')
+        self.assertEqual(answer(verdict='fail',findings=[])['verdict'],'fail','a rejection without a list is still a rejection')
         self.assertEqual(len(answer(verdict='unverified')['unverified']),1,'there is always something to confirm')
         for bad in (dict(),dict(verdict='maybe'),dict(verdict='unverified',unverified='x'),dict(verdict='unverified',unverified=[dict(reason='no item')])):
             with self.assertRaises(ValueError,msg=str(bad)):answer(**bad)

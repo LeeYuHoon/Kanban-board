@@ -6,15 +6,22 @@ from .workspace_artifacts import capture, answers
 
 
 VERDICTS=('pass','fail','unverified')
+# Without a shared scale every finding came back as "medium", so rare inputs nobody had asked about used up the retries.
+SEVERITY='''심각도 기준 (고치기 쉬운지가 아니라 실제 영향으로 정하세요):
+- critical/high: 데이터 손실·보안 문제·핵심 기능이 동작하지 않음. 드문 입력에서만 일어나도 해당합니다.
+- medium: 완료 조건이 정한 동작이 되지 않거나, 프로젝트에 실제로 있는 데이터 또는 보통의 사용에서 잘못된 결과가 남. 빈 값·없는 파일·특수문자처럼 흔한 경계 입력도 보통의 사용입니다.
+- low: 나머지. 현재 데이터에 없고 일부러 만들어야 나오는 드문 입력 조합, 목표와 계획이 처리 방법을 정하지 않아 해석이 갈리는 동작, 표현·정리.
+medium 이상이면 evidence에 어긋난 완료 조건과 함께 문제가 나는 실제 데이터나 보통의 사용 예를 쓰세요. 직접 만든 드문 입력밖에 없으면 low입니다.
+'''
 # What every test and review AI answers. "Could not check" is its own verdict: it never sends correct
 # code back to implementation, and it never counts as a pass until the user checks the listed items.
 FORMAT='''{"verdict":"pass 또는 fail 또는 unverified","summary":"판단 근거","findings":[{"title":"문제","file":"파일:위치","severity":"critical/high/medium/low","evidence":"근거","reproduction":"재현 방법"}],"unverified":[{"item":"확인하지 못한 완료 조건","reason":"확인하지 못한 이유","how":"사용자가 직접 확인하는 방법"}]}
 판정 기준:
-- pass: 완료 조건을 확인했고 고칠 결함이 없음.
-- fail: 근거가 있는 결함·회귀·누락을 찾음. findings에 기록하세요.
+- pass: 완료 조건을 확인했고 심각도 medium 이상인 결함이 없음. low 지적은 pass로 답하면서 findings에 기록하세요. 프로그램이 사용자에게 보여 주고, 고칠지는 사용자가 정합니다.
+- fail: 근거가 있는 medium 이상의 결함·회귀·누락을 찾음. findings에 기록하세요.
 - unverified: 결함은 찾지 못했지만 이 실행 환경(읽기 전용, 직접 조작할 브라우저·네트워크·외부 서비스 없음)에서 확인할 수 없는 완료 조건이 남음. unverified에 항목별로 기록하세요.
 확인 수단이 없다는 이유만으로 fail로 답하지 마세요. 확인하지 못한 완료 조건을 남긴 채 pass로 답하지도 마세요. 코드 읽기나 허용된 명령으로 확인할 수 있는 항목은 직접 확인한 뒤 판정하세요. 해당 항목이 없으면 findings와 unverified는 빈 배열입니다.
-'''
+'''+SEVERITY
 
 
 def verdict_of(result):
@@ -68,7 +75,8 @@ def parse(raw):
         if any(len(finding[k])>6000 for k in ('title','file','evidence','reproduction')):raise ValueError('지적 본문이 너무 깁니다.')
     unverified=_unverified(value.get('unverified',[]))
     if any(f['severity'] in ('critical','high') for f in findings):verdict='fail'
-    elif verdict=='pass' and unverified:verdict='unverified'
+    elif verdict=='fail' and findings and all(f['severity']=='low' for f in findings):verdict='pass'  # the user decides about these, not another round of coding
+    if verdict=='pass' and unverified:verdict='unverified'
     elif verdict=='unverified' and not unverified:
         unverified=[dict(item='검수 담당이 확인을 마치지 못했습니다.',reason=value['summary'][:2000],how='')]
     return dict(approved=verdict=='pass',verdict=verdict,summary=value['summary'][:6000],findings=findings,unverified=unverified)
@@ -93,6 +101,25 @@ def merge(members):
     verdict='fail' if any(failed) else 'unverified' if 'unverified' in verdicts else 'pass'
     return dict(approved=verdict=='pass',verdict=verdict,disagreement=any(failed) and not all(failed),unverified=list(unverified.values())[:20],
                 summary='\n'.join(str(i+1)+'. '+m['result']['summary'] for i,m in enumerate(members)),findings=list(findings.values()))
+
+
+def notes(state):
+    """Findings that did not send the code back, for exactly the code that is verified now."""
+    return [n for n in state.get('notes') or [] if n['digest']==state.get('verified_digest')]
+
+
+def keep_notes(state,stage,findings):
+    key=lambda f:(f['file'].split(':')[0].strip(),f['title'].strip())
+    kept=notes(state);known={key(n) for n in kept}
+    kept+=[dict({k:f[k] for k in ('title','file','severity','evidence','reproduction')},stage=stage,digest=state['verified_digest']) for f in findings if key(f) not in known]
+    state['notes']=kept[:60]
+
+
+def notes_text(state):
+    kept=notes(state)
+    if not kept:return ''
+    return ('이미 사용자에게 보여 주기로 기록한 지적 (같은 내용을 다시 보고하지 마세요. 심각도가 잘못됐다고 판단할 때만 근거와 함께 올바른 심각도로 보고하세요):\n'
+            +''.join('- ['+n['severity']+'] '+n['title']+' ('+n['file']+')\n' for n in kept[:20]))
 
 
 def stop(engine,state):
@@ -163,6 +190,7 @@ def tick(engine,state):
     if result['verdict']=='fail':
         state.setdefault('review_history',[]).append(group);state['parallel_group']=None
         engine._retry(state,json.dumps(result,ensure_ascii=False));return
+    keep_notes(state,group['stage'],result['findings'])
     state['parent']=group['members'][-1]['run_id']
     state['current_run']=None
     if result['verdict']=='unverified':
