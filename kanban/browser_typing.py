@@ -18,7 +18,7 @@ import re
 import time
 
 from . import browser_check as b
-from .browser_clicks import COMMON, CONTROLS, KIND, Page, outcome, quoted
+from .browser_clicks import COMMON, CONTROLS, Page, outcome, pressed, quoted
 from .browser_keys import QUIET, strike
 
 MAX_FORMS = 4        # on one page
@@ -432,17 +432,17 @@ def reveal(page, base, clicks, deadline):
         results[click['label']].add(click['result'])
     quiet = {label for label, texts in results.items() if texts == {QUIET}}
     queue = [dict(item, via=[]) for item in page.run(CONTROLS)]
-    controls, alike, pressed, clean = {item['key'] for item in queue}, collections.Counter(), 0, True
+    controls, alike, tries, clean = {item['key'] for item in queue}, collections.Counter(), 0, True
     while queue:
         item = queue.pop(0)
         # Sending an empty form is not a way to more fields, and the rows of a table open the same form.
         if item['key'] in sends or item['label'] in quiet or item['kind'] != 'check' and alike[item['group']] >= 2:
             continue
-        if pressed >= MAX_OPENERS or len(ways) >= MAX_FORMS or time.monotonic() > deadline:
+        if tries >= MAX_OPENERS or len(ways) >= MAX_FORMS or time.monotonic() > deadline:
             left += 1
             continue
         alike[item['group']] += 1
-        pressed += 1
+        tries += 1
         steps = item['via'] + [item['key']]
         aim = page.press(item['key'])
         if not aim or not aim['hit']:
@@ -468,8 +468,7 @@ def reveal(page, base, clicks, deadline):
             shape = frozenset(ident(field) for group in found for field in group)
             if found and shape not in shapes:
                 shapes.add(shape)
-                ways.append(dict(text='%s %s을 누른 뒤' % (quoted(item['label'], 60), KIND[item['kind']]) if item['kind'] in ('button', 'tab', 'check', 'select') else '%s %s를 누른 뒤' % (quoted(item['label'], 60), KIND[item['kind']]),
-                                 keys=steps, groups=found, all={ident(field) for field in fields}))
+                ways.append(dict(text=pressed(item), keys=steps, groups=found, all={ident(field) for field in fields}))
             page.load()
             clean = True
             continue

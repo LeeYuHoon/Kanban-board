@@ -81,6 +81,10 @@ def quoted(text, limit=80):
     return '“%s”' % b.clip(text, limit)
 
 
+def pressed(item):
+    return '%s %s 누른 뒤' % (quoted(item['label'], 60), KIND[item['kind']] + ('를' if item['kind'] in ('fold', 'link') else '을'))
+
+
 def copied(text):
     rows = text.rstrip('\n').split('\n')
     columns = sorted({len(row.split('\t')) for row in rows})

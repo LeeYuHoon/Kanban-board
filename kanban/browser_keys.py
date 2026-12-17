@@ -5,16 +5,18 @@ compared as images: a focus ring counts when the picture around the control chan
 
 A script error or a freeze after a key is a problem, as after a press. Everything else is written down.
 """
+import collections
 import json
 import time
 
 from . import browser_check as b
-from .browser_clicks import COMMON, CONTROLS, Page, outcome, quoted
+from .browser_clicks import COMMON, CONTROLS, Page, outcome, pressed, quoted
 
 MAX_STOPS = 40       # Tab stops followed on one page
 MAX_ACTIONS = 12     # controls operated on one page
 MAX_INNER = 8        # Tab presses inside one element, such as the parts of a date field
-SECONDS = 45         # for one page
+MAX_VIEWS = 5        # presses after which Tab is followed again on one page
+SECONDS = 60         # for one page
 KIND = dict(button='버튼', tab='탭', check='선택 칸', select='목록', fold='접기', link='링크', field='입력란', frame='안쪽 페이지', other='요소')
 KEYS = dict(Tab=('Tab', 9, ''), Enter=('Enter', 13, '\r'), Space=(' ', 32, ' '), Escape=('Escape', 27, ''), Backspace=('Backspace', 8, ''),
             ArrowRight=('ArrowRight', 39, ''), ArrowLeft=('ArrowLeft', 37, ''))
@@ -45,6 +47,20 @@ const reached=[...(window.__kanbanCheck.reached||[])],group=e=>e.type==='radio'?
 const groups=new Set(reached.map(group).filter(Boolean));
 return list.filter(i=>{let e=document.querySelector(i.key);if(!e||!seen(e))return false;if(e.tagName==='LABEL'&&e.control)e=e.control;
 return !(e.type==='radio'&&groups.has(group(e)))&&!groups.has(e.type==='radio'?null:group(e))&&!reached.some(r=>r===e||r.contains(e)||e.contains(r));}).map(i=>i.label);})(%s)'''
+
+# Where Tab can stop now. An open modal dialog keeps it inside.
+SPOTS = '(()=>{' + COMMON + r'''
+const open=[...document.querySelectorAll('dialog:modal')].at(-1);
+return [...document.querySelectorAll('a[href],button,input,select,textarea,summary,iframe,[tabindex],[contenteditable]')].filter(e=>e.tabIndex>=0&&!e.disabled&&!e.closest('[inert],fieldset:disabled')&&(!open||open.contains(e))&&(seen(e)||[...(e.labels||[])].some(seen)))
+.slice(0,400).map(e=>[path(e),text(e)]);})()'''
+# What leads back to the view before a press: the choice that was on, or the same control when it opens and closes.
+HOME = '(key=>{' + COMMON + r'''
+let e=document.querySelector(key);const own=e;if(e?.tagName==='LABEL')e=e.control;if(!e)return null;
+let to=null;if(e.type==='radio')to=document.querySelector('input[type=radio]:checked[name="'+CSS.escape(e.name)+'"]');
+else if(e.getAttribute('role')==='tab')to=e.closest('[role=tablist]')?.querySelector('[role=tab][aria-selected=true]');
+else if(e.type==='checkbox'||e.tagName==='SUMMARY'||e.hasAttribute('aria-expanded')||e.hasAttribute('aria-pressed'))return path(own);
+if(!to||to===e)return null;return path(seen(to)?to:[...(to.labels||[])].find(seen)||to);})(%s)'''
+BELOW = '((key,list)=>{const from=document.querySelector(key);return list.filter(i=>{const e=document.querySelector(i.key);return e&&(!from||from.compareDocumentPosition(e)&4);});})(%s,%s)'
 
 DIALOG = r'''(()=>{const open=[...document.querySelectorAll('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]')].filter(e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&e.getBoundingClientRect().height>1);
 return {open:open.length,inside:open.some(e=>e.contains(document.activeElement))};})()'''
@@ -119,6 +135,15 @@ def walk(page, deadline, notes):
             if at and at['key'] == stops[0]['key']:
                 break
         back = None if order is None else order == [stop['key'] for stop in reversed(stops)]
+    rings(page, stops, pictures, deadline)
+    plain = [title(stop) for stop in stops if stop['focus'] is False]
+    if plain:
+        notes.append('키보드: 초점이 가도 모양이 바뀌지 않는 요소 %d개: %s' % (len(plain), ', '.join(plain[:6])))
+    return stops, back, ended
+
+
+def rings(page, stops, pictures, deadline):
+    """Whether each control looks different with the focus on it than without."""
     page.run('document.activeElement?.blur()')
     for stop, focused in zip(stops, pictures):
         stop['focus'] = None
@@ -129,10 +154,6 @@ def walk(page, deadline, notes):
         plain = picture(page, stop)
         # A picture that changes on its own, such as a running animation, proves nothing.
         stop['focus'] = False if plain == focused else True if plain == picture(page, stop) else None
-    plain = [title(stop) for stop in stops if stop['focus'] is False]
-    if plain:
-        notes.append('키보드: 초점이 가도 모양이 바뀌지 않는 요소 %d개: %s' % (len(plain), ', '.join(plain[:6])))
-    return stops, back, ended
 
 
 def title(stop):
@@ -186,9 +207,103 @@ def operate(page, stop, keys, result, own_server):
     return actions
 
 
+def onward(page, item, appeared, old, deadline, notes):
+    """Follow Tab from a control that was just pressed to the end of the page, looking closer at what it brought."""
+    name, view = pressed(item), dict(label=item['label'], kind=item['kind'], key=item['key'], focus=None, order=[], gone=[], new=0, more=False, restored=None)
+    page.run(STILL)
+    at = page.run(FOCUS)
+    if at and at['key'] != item['key'] and at['label'] != item['label']:
+        view['focus'] = title(at)
+    stops, pictures, seen, inner, ended, last = [], [], {at['key']} if at else set(), 0, False, item['key']
+    while len(stops) < MAX_STOPS and time.monotonic() < deadline:
+        strike(page, 'Tab')
+        page.browser.drain(.12)
+        stop = page.run(FOCUS)
+        if stop and stops and stop['key'] == stops[-1]['key']:
+            inner += 1
+            if inner >= MAX_INNER:
+                if stop['kind'] != 'frame':
+                    notes.append('키보드: %s Tab을 눌러도 %s에서 벗어나지 못합니다.' % (name, title(stop)))
+                break
+            continue
+        # Past the end of the page, or of an open dialog, Tab starts at its top again.
+        if not stop or stop['key'] in seen or not page.run(BELOW % (json.dumps(last), json.dumps([stop]))):
+            ended = True
+            break
+        inner, last = 0, stop['key']
+        seen.add(stop['key'])
+        stops.append(stop)
+        pictures.append(picture(page, stop) if stop['box'] and stop['key'] in appeared else None)
+        if stop['hidden'] and stop['key'] in appeared:
+            notes.append('키보드: %s 초점이 갔을 때 보이지 않는 요소: %s' % (name, title(stop)))
+    view.update(order=[title(stop) for stop in stops], more=not ended)
+    if ended:
+        found = [control for control in page.run(CONTROLS) if (control['key'], control['label']) not in old and control['key'] != item['key']]
+        missed = page.run(MISSED % json.dumps(page.run(BELOW % (json.dumps(item['key']), json.dumps(found)))))
+        if missed:
+            notes.append('키보드: %s 나타났지만 Tab으로 갈 수 없는 조작 요소: %s' % (name, ', '.join(quoted(label, 40) for label in missed[:6])))
+    rings(page, stops, pictures, deadline)
+    plain = [title(stop) for stop in stops if stop['focus'] is False]
+    if plain:
+        notes.append('키보드: %s 나타난 요소 중 초점이 가도 모양이 바뀌지 않는 것: %s' % (name, ', '.join(plain[:6])))
+    return view
+
+
+def views(page, clicks, deadline, notes):
+    """Presses that change where Tab can go, each from a fresh page, and the order from there on."""
+    found, left, alike, results = [], 0, collections.Counter(), collections.defaultdict(set)
+    for click in clicks:
+        results[click['label']].add(click['result'])
+    quiet = {label for label, texts in results.items() if texts == {QUIET}}
+    page.load()
+    first, controls, clean = page.run(SPOTS), page.run(CONTROLS), True
+    old = {(item['key'], item['label']) for item in controls}
+
+    def changed(item):
+        now = page.run(SPOTS)
+        # The pressed control may only have a new name, such as a button that says “close” now.
+        return [spot for spot in first if spot not in now and spot[0] != item['key']], [spot for spot in now if spot not in first and spot[0] != item['key']]
+    for item in controls:
+        if item['kind'] == 'link' or item['label'] in quiet or item['kind'] != 'check' and alike[item['group']] >= 2:
+            continue
+        if len(found) >= MAX_VIEWS or time.monotonic() > deadline:
+            left += 1
+            continue
+        alike[item['group']] += 1
+        for attempt in range(2):
+            if attempt:
+                page.load()
+                clean = True
+            home = page.run(HOME % json.dumps(item['key']))
+            aim = page.press(item['key'])
+            if not aim or not aim['hit']:
+                if clean:
+                    break
+                continue
+            if page.happened()['moved']:
+                page.load()
+                clean = True
+                break
+            gone, new = changed(item)
+            if not gone and not new:
+                clean = False
+                break
+            if not clean:   # an earlier press may have had a part in it
+                continue
+            view = onward(page, item, {spot[0] for spot in new}, old, deadline, notes)
+            view.update(gone=[spot[1] for spot in gone], new=len(new))
+            if home and (aim := page.press(home)) and aim['hit']:
+                view['restored'] = changed(item) == ([], [])
+            found.append(view)
+            page.load()
+            clean = True
+            break
+    return found, left
+
+
 def explore(browser, origin, path, own_server, clicks=(), seconds=SECONDS):
     """What a keyboard user meets on one page."""
-    result, deadline = dict(stops=[], back=None, more=False, actions=[], actions_left=0, problems=[], notes=[]), time.monotonic() + seconds
+    result, deadline = dict(stops=[], back=None, more=False, actions=[], actions_left=0, views=[], views_left=0, problems=[], notes=[]), time.monotonic() + seconds
     page = Page(browser, origin, path)
     try:
         stops, result['back'], ended = walk(page, deadline - seconds / 3, result['notes'])
@@ -216,6 +331,8 @@ def explore(browser, origin, path, own_server, clicks=(), seconds=SECONDS):
                 silent = [action['key'] for action in actions if action['result'] == QUIET]
                 if len(silent) == len(actions):
                     result['notes'].append('키보드: 마우스로는 동작하지만 %s에 반응이 없는 요소: %s' % ('·'.join(silent), title(stop)))
+        if stops and deadline - time.monotonic() > 5:
+            result['views'], result['views_left'] = views(page, clicks, deadline, result['notes'])
     except TimeoutError:
         if not result['problems']:
             result['problems'].append('키보드로 조작하는 중에 페이지가 응답하지 않습니다.')
@@ -248,6 +365,16 @@ def motion(browser, origin, path):
     return dict(normal=len(found['normal']), reduced=len(found['reduced']), same=pictures['normal'] == pictures['reduced']), notes
 
 
+def passed(view):
+    """Where Tab goes after one press, on one line."""
+    parts = ['%s%s 이어서 Tab을 누르면: %s' % (pressed(view), ' 초점이 %s(으)로 옮겨 감,' % view['focus'] if view['focus'] else '', ' → '.join(view['order']) or '더 갈 곳 없음') + (' …' if view['more'] else '')]
+    if view['gone']:
+        parts.append('이제 Tab으로 가지 않는 요소: ' + ', '.join(quoted(label, 40) for label in view['gone'][:6]) + (' 외 %d개' % (len(view['gone']) - 6) if len(view['gone']) > 6 else ''))
+    if view['restored'] is not None:
+        parts.append('되돌리면 Tab으로 갈 수 있는 요소가 처음과 같음' if view['restored'] else '되돌려도 Tab으로 갈 수 있는 요소가 처음과 다름')
+    return ' · '.join(parts)
+
+
 def describe(page):
     """The lines the AI and the log receive for one page."""
     lines, keys, moving = [], page.get('keyboard'), page.get('motion')
@@ -266,6 +393,9 @@ def describe(page):
             lines += ['    %s에서 %s → %s' % (title(action), action['key'], action['result']) for action in keys['actions']]
             if keys['actions_left']:
                 lines.append('    키를 눌러 보지 않은 조작 요소 %d개' % keys['actions_left'])
+            lines += ['    ' + passed(view) for view in keys.get('views', [])]
+            if keys.get('views_left'):
+                lines.append('    제한 때문에 누른 뒤의 Tab 순서를 확인하지 않은 요소 %d개' % keys['views_left'])
     if moving:
         lines.append('  움직임: ' + ('페이지를 연 뒤 움직이는 요소가 없었습니다.' if not moving['normal'] and not moving['reduced'] else
             '페이지를 연 뒤 움직인 요소는 기본 설정 %d개, 움직임 줄이기 설정 %d개입니다.' % (moving['normal'], moving['reduced']))
