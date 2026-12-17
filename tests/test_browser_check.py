@@ -94,6 +94,22 @@ class BrowserTests(unittest.TestCase):
             self.assertIn(expected, notes)
         self.assertIn('viewport', '\n'.join(noted['pages'][1]['notes']))
 
+    def test_measured_widths_always_reach_the_reviewers(self):
+        wide = '<style>body{margin:0}</style><div style="width:calc(100vw + %dpx)">글</div>'
+        for extra in (0, 1, 20):   # Chrome zooms a wider phone page out and may then round 1px up (30 is told as 31)
+            report = self.check(self.site(index_html=HEAD % 'x' + wide % extra), dict(AUTO, clicks=False))
+            self.assertEqual([page['measured'] for page in report['pages']], [dict(screen=1440, content=1440 + extra), dict(screen=390, content=390 + extra)])
+            self.assertEqual([any('가로로' in note for note in page['notes']) for page in report['pages']], [extra > 1] * 2, '1px is told as a number, not raised as a note')
+            text = b.describe(report)
+            self.assertIn('가로 폭(잰 값): 화면 1440px, 내용 %dpx, 넘침 %dpx' % (1440 + extra, extra), text)
+            self.assertIn('가로 폭(잰 값): 화면 390px, 내용 %dpx, 넘침 %dpx' % (390 + extra, extra), text)
+        with patch.object(b, 'current', return_value=dict(report, run_id='a' * 32)):
+            self.assertIn('이 숫자로 판단', b.context(self.store, {}))
+        for page in report['pages']:
+            del page['measured']   # a report saved before the widths were kept
+        with patch.object(b, 'current', return_value=dict(report, run_id='a' * 32)):
+            self.assertNotIn('잰 값', b.context(self.store, {}))
+
     def test_frozen_page_is_reported_instead_of_hanging(self):
         real = b.Chrome.call
 
