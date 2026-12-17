@@ -115,7 +115,7 @@ def build(store, task_id):
             lines += [note]
         lines += ['', '## 검증과 검수', '', '- 검증 명령: `' + ' '.join(flow['validation']).replace('`', "'") + '`', '- 프로그램 검증 결과: ' + VALIDATION.get(workflows.validation_result(flow), '이 코드의 결과 기록 없음'), '- 자동 수정: %d회 (최대 %d회)' % (flow.get('retries', 0), flow.get('max_retries', 0))]
         if (flow.get('review') or {}).get('summary'):
-            lines += ['- 검수 판단: ' + ('결함 없음 · AI가 확인하지 못한 항목은 사용자가 직접 확인' if flow['review'].get('confirmed_by_user') else '승인'), ''] + _quote(str(flow['review']['summary']))
+            lines += ['- 검수 판단: ' + ('문제 발견 · 사용자가 남은 지적을 그대로 두기로 결정' if flow['review'].get('accepted_by_user') else '결함 없음 · AI가 확인하지 못한 항목은 사용자가 직접 확인' if flow['review'].get('confirmed_by_user') else '승인'), ''] + _quote(str(flow['review']['summary']))
         elif flow.get('feedback'):
             lines += ['- 최근 검증·검수 결과:', ''] + _quote(flow['feedback'][-3000:])
         if flow.get('browser'):
@@ -131,7 +131,7 @@ def build(store, task_id):
                 past = '' if entry['digest'] == flow.get('verified_digest') else ' (이후 코드가 바뀜)'
                 lines += ['- %s%s · %s: %s%s' % (_local(entry['confirmed_at']), past, '이상 없음' if i['result'] == 'ok' else '문제 발견', _cell(i['item']), ' — ' + _cell(i['note']) if i['note'] else '') for i in entry['items']]
         if notes(flow):
-            lines += ['', '### 고치지 않고 남긴 AI 지적', '', '재구현할 만큼 중요하지 않다고 판단한 지적입니다.', ''] + ['- [%s] %s — %s: %s' % (SEVERITIES.get(n['severity'], n['severity']), _cell(n['title']), _cell(n['file']), _cell(n['evidence'])) for n in notes(flow)]
+            lines += ['', '### 고치지 않고 남긴 AI 지적', '', 'AI가 재구현할 만큼 중요하지 않다고 판단했거나, 사용자가 그대로 두기로 결정한 지적입니다.', ''] + ['- [%s%s] %s — %s: %s' % (SEVERITIES.get(n['severity'], n['severity']), ' · 사용자가 결정' if n.get('accepted') else '', _cell(n['title']), _cell(n['file']), _cell(n['evidence'])) for n in notes(flow)]
         if flow.get('error'):
             lines += ['', '**확인이 필요한 상태**: ' + flow['error']]
         if flow.get('revisions'):

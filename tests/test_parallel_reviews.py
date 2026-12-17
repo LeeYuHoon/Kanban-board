@@ -91,6 +91,8 @@ class ParallelReviewTests(unittest.TestCase):
         self.assertTrue(state['parallel_group']['result']['disagreement'])
         self.assertTrue(state['restart_code'])
         self.assertEqual(len([a for a in state['attempts'] if a['stage']=='review']),4)
+        state=self.engine.accept(state['id'],dict(pending=state['rejected_pending']['id']))
+        self.assertEqual((state['status'],state['parallel_group'],state['notes'][0]['accepted']),('awaiting_approval',None,True),'the user settles a lasting disagreement')
 
     def test_changed_code_invalidates_the_whole_group(self):
         _,flow=self.create();state,_=self.advance(flow,lambda f:f.get('parallel_group') and len(self.manager.children)==2)

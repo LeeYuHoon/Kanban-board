@@ -169,6 +169,7 @@ class Service:
             if op=='execution-flow-settle':return {'flow':self.flows.settle(request['id'],request['data'])}
             if op=='execution-flow-restore':return {'flow':self.flows.restore(request['id'],request['data'])}
             if op=='execution-flow-confirm':return {'flow':self.flows.confirm(request['id'],request['data'])}
+            if op=='execution-flow-accept':return {'flow':self.flows.accept(request['id'],request['data'])}
             if op=='execution-flow-answers':return {'flow':self.flows.answer(request['id'],request['data'])}
             if op=='execution-run-diff':
                 from .workspace_artifacts import run_diff

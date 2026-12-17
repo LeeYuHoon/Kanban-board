@@ -52,5 +52,6 @@ class Router:
         if action=='revise':return self.gateway.flow_action(identifier,'revise',data=data) if remote else self.engine.revise(identifier,data)
         if action in ('settle','restore'):return self.gateway.flow_action(identifier,action,data=data) if remote else getattr(self.engine,action)(identifier,data)
         if action=='confirm':return self.gateway.flow_action(identifier,'confirm',data=data) if remote else self.engine.confirm(identifier,data)
+        if action=='accept':return self.gateway.flow_action(identifier,'accept',data=data) if remote else self.engine.accept(identifier,data)
         if action=='apply':return self.gateway.flow_action(identifier,'apply',data=data) if remote else self.engine.apply(identifier,data)
         raise ValueError('자동 협업 요청이 올바르지 않습니다.')

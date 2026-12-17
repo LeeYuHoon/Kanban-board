@@ -17,7 +17,11 @@ const id=()=>[...Array(32)].map(()=>Math.floor(Math.random()*16).toString(16)).j
 await start();
 // The seeded stand-in approves everything; this one cannot open a browser while testing the first version.
 for(const name of ['codex','claude']){const file=path.join(temp,'bin',name),text=fs.readFileSync(file,'utf8');
- const changed=text.replace("if '--print' in sys.argv:",()=>"if '자동 협업 단계: test' in prompt and 'revised' not in pathlib.Path('app.py').read_text():text=json.dumps({'verdict':'fail','summary':'드문 입력만 남았습니다.','findings':[{'title':'<b>드문</b> 입력 조합','file':'app.py:1','severity':'low','evidence':'직접 만든 입력에서만 어긋남','reproduction':'괄호를 겹쳐 입력'},{'title':'표현 다듬기','file':'app.py:2','severity':'low','evidence':'문구가 짧음','reproduction':''}],'unverified':[]}) if '사소한 지적 작업' in prompt else json.dumps({'verdict':'unverified','summary':'코드에서 결함을 찾지 못했습니다.','findings':[],'unverified':[{'item':'<b>모바일</b> 390px 표시','reason':'브라우저를 실행할 수 없음','how':'휴대폰 폭으로 열어 보세요'},{'item':'클립보드 복사','reason':'외부 앱 접근 불가','how':''}]})\nif '--print' in sys.argv:");
+ // One short line per answer: Python 3.9 cannot read a very long source line with Korean text.
+ const answers=[["True",{verdict:'unverified',summary:'코드에서 결함을 찾지 못했습니다.',findings:[],unverified:[{item:'<b>모바일</b> 390px 표시',reason:'브라우저를 실행할 수 없음',how:'휴대폰 폭으로 열어 보세요'},{item:'클립보드 복사',reason:'외부 앱 접근 불가',how:''}]}],
+  ["'사소한 지적 작업' in prompt",{verdict:'fail',summary:'드문 입력만 남았습니다.',findings:[{title:'<b>드문</b> 입력 조합',file:'app.py:1',severity:'low',evidence:'직접 만든 입력에서만 어긋남',reproduction:'괄호를 겹쳐 입력'},{title:'표현 다듬기',file:'app.py:2',severity:'low',evidence:'문구가 짧음',reproduction:''}],unverified:[]}],
+  ["'남은 지적 작업' in prompt",{verdict:'fail',summary:'이메일 처리가 남았습니다.',findings:[{title:'<i>이메일</i> 처리',file:'app.py:1',severity:'medium',evidence:'주소 일부가 지워짐',reproduction:'a@b.com 입력'}],unverified:[]}]];
+ const changed=text.replace("if '--print' in sys.argv:",()=>"if '자동 협업 단계: test' in prompt and 'revised' not in pathlib.Path('app.py').read_text():\n"+answers.map(([when,value])=>" if "+when+":text="+JSON.stringify(JSON.stringify(value))+"\n").join('')+"if '--print' in sys.argv:");
  assert.notEqual(changed,text);fs.writeFileSync(file,changed);}
 browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 const context=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true}),page=await context.newPage(),errors=[];
@@ -29,13 +33,13 @@ let task,flow;
 const token=JSON.parse(fs.readFileSync(path.join(temp,'access.json'),'utf8')).token;
 const current=async()=>(await json('execution/flows?task='+task.id)).body.flows.find(f=>f.id===flow);
 const reach=async status=>{for(let i=0;i<300;i++){const state=await current();if(state.status===status)return state;if(!['running','waiting_capacity',status].includes(state.status))throw new Error('unexpected '+state.status+' '+state.error);await new Promise(r=>setTimeout(r,100));}throw new Error('timeout waiting for '+status);};
-const send=async()=>{const [response]=await Promise.all([page.waitForResponse(r=>r.url().includes('/execution/flow-action/')),page.click('#flow-check [type=submit]')]);assert.equal(response.status(),200,await response.text());};
-const begin=async(title,goal='ANSWER를 42로 바꾼다',stop='paused')=>{
+const send=async(button='#flow-check [type=submit]')=>{const [response]=await Promise.all([page.waitForResponse(r=>r.url().includes('/execution/flow-action/')),page.click(button)]);assert.equal(response.status(),200,await response.text());};
+const begin=async(title,goal='ANSWER를 42로 바꾼다',stop='paused',form='#flow-check-form',retries=2)=>{
  const board=(await json('collaboration/projects')).body.projects.find(p=>p.name==='QA 프로젝트'),first=(await json('collaboration/tasks')).body.tasks[0],roles=(await json('collaboration/tasks/'+first.id)).body.roles;
  const made=await json('collaboration/tasks','POST',{id:id(),board_id:board.id,title,goal,roles});assert.equal(made.status,200,JSON.stringify(made.body));task=made.body;flow=id();
- const created=await json('execution/flows/'+task.id,'POST',{id:flow,revision:task.revision,validation:['python3','-m','unittest','test_app'],max_retries:2});assert.equal(created.status,200,JSON.stringify(created.body));
+ const created=await json('execution/flows/'+task.id,'POST',{id:flow,revision:task.revision,validation:['python3','-m','unittest','test_app'],max_retries:retries});assert.equal(created.status,200,JSON.stringify(created.body));
  const planned=await reach('awaiting_plan');await json('execution/flow-action/'+flow,'POST',{action:'plan',revision:planned.plan_revision,text:planned.plan,approve:true});
- const state=await reach(stop);await page.goto(base+'/#task/'+task.id);await page.reload();await ready();if(stop==='paused')await page.waitForSelector('#flow-check-form');return state;};
+ const state=await reach(stop);await page.goto(base+'/#task/'+task.id);await page.reload();await ready();if(stop==='paused')await page.waitForSelector(form);return state;};
 await page.goto(base+'/#access='+token);await ready();
 await step('확인 못 한 항목이 있으면 재구현 없이 멈추고 항목을 보여 줌',async()=>{
  const state=await begin('직접 확인 작업');
@@ -99,6 +103,25 @@ await step('고른 지적만 수정 요청에 채워지고 자동 새로고침�
  assert.equal((await current()).status,'awaiting_approval');assert.equal(await page.evaluate(()=>document.activeElement.id),'flow-feedback');
  await page.click('#flow-revise');await page.waitForFunction(()=>document.querySelector('#flow-notes').hidden);
  const state=await reach('awaiting_approval');assert.match(state.revisions[0].text,/드문/);assert.equal(state.attempts.filter(a=>a.stage==='code').length,2);
+});
+await step('재시도가 끝나면 남은 지적을 보여 주고 확인 표시를 해야 이대로 진행할 수 있음',async()=>{
+ await page.setViewportSize({width:1440,height:900});
+ await begin('남은 지적 확인','남은 지적 작업: ANSWER를 42로 바꾼다','paused','#flow-rejected-form',0);
+ assert.match(await page.locator('#flow-callout').textContent(),/남은 지적을 어떻게 할지/);assert.match(await page.locator('#flow-rejected h3').textContent(),/1건/);
+ assert.match(await page.locator('#flow-rejected .flow-question').textContent(),/<i>이메일<\/i> 처리 중요도 중간/);
+ assert.equal(await page.locator('#flow-rejected input:checked').count(),0);assert.ok(await page.locator('#flow-resume-button').isVisible());
+ if(shots)await page.screenshot({path:path.join(out,'rejected.png'),fullPage:true});
+ await page.click('#flow-rejected [type=submit]');await page.waitForTimeout(300);assert.equal((await current()).status,'paused');
+ await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ if(shots)await page.locator('#flow-rejected').screenshot({path:path.join(out,'rejected-390.png')});
+ await page.setViewportSize({width:1440,height:900});
+});
+await step('이대로 진행하면 다시 구현하지 않고 검수를 거쳐 변경 확인에 도달하며 결정이 표시됨',async()=>{
+ await page.locator('#flow-rejected [name=ack]').check();await page.waitForTimeout(4500);assert.ok(await page.locator('#flow-rejected [name=ack]').isChecked());
+ await send('#flow-rejected [type=submit]');const state=await reach('awaiting_approval');
+ assert.deepEqual(state.attempts.map(a=>a.stage),['plan','code','validate','test','review']);
+ await page.waitForFunction(()=>document.querySelector('#flow-rejected').hidden);
+ await page.goto(base+'/#task/'+task.id+'/review');await page.waitForSelector('#flow-notes-form');assert.match(await page.locator('#flow-notes').textContent(),/중요도 중간 · app.py:1 · 그대로 두기로 결정함/);
 });
 await step('설정에서 알림을 켜고 시험하고 끌 수 있으며 새로 생긴 확인만 알림',async()=>{
  const shown=()=>{try{return fs.readFileSync(path.join(temp,'notifications.jsonl'),'utf8').trim().split('\n').map(JSON.parse);}catch{return [];}};

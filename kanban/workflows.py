@@ -39,6 +39,11 @@ def confirmed(state):
     return [item for entry in state.get('confirmations',[]) if entry['digest']==state.get('verified_digest') for item in entry['items'] if item['result']=='ok']
 
 
+def accepted(state):
+    """Rejections the user decided to leave as they are, for exactly the code that is verified now."""
+    return [entry for entry in state.get('acceptances',[]) if entry['digest']==state.get('verified_digest')]
+
+
 def confirmed_text(state):
     items=confirmed(state)
     if not items:return ''
@@ -281,6 +286,7 @@ class Engine:
         self._save(state)
 
     def _retry(self,state,feedback):
+        state.pop('rejected_pending',None)
         state['feedback']=feedback[-12000:]
         if state.get('stage') in ('test','review'):
             remember(state,{'test':'테스트 담당','review':'검수 담당'}[state['stage']],rejection_text(feedback))
@@ -292,7 +298,12 @@ class Engine:
         elif state['retries']<state['max_retries']:
             state.update(stage='code',current_run=None,retries=state['retries']+1,status='running',error='검증 실패로 한 번 더 수정합니다.')
         else:state.update(status='paused',restart_code=True,error='검증·검수를 통과하지 못했습니다. 출력과 작업본을 확인하세요.')
+        if state['status']=='paused' and state['stage'] in ('test','review'):self.hold_rejection(state,json.loads(feedback))
         self._save(state)
+
+    def hold_rejection(self,state,result):
+        """Retries are used up on an AI's judgement, not on a failed command: the user may overrule it for this exact code."""
+        state['rejected_pending']=dict(id=uuid.uuid4().hex,stage=state['stage'],digest=state['verified_digest'],result=result,created_at=now())
 
     def tick(self,identifier):
         with self.lock:
@@ -430,7 +441,7 @@ class Engine:
     def await_check(self,state,result):
         """No defect was found, but the AI could not check everything: wait for the user instead of re-implementing."""
         state['unverified_pending']=dict(id=uuid.uuid4().hex,stage=state['stage'],digest=state['verified_digest'],result=result,created_at=now())
-        state.update(status='paused',current_run=None,error='결함은 찾지 못했지만 AI가 확인하지 못한 항목이 '+str(len(result['unverified']))+'개 있습니다. 직접 확인한 결과를 알려 주세요.')
+        state.update(status='paused',current_run=None,error=('남은 지적을 그대로 두기로 했습니다. ' if result.get('accepted_by_user') else '결함은 찾지 못했지만 ')+'AI가 확인하지 못한 항목이 '+str(len(result['unverified']))+'개 있습니다. 직접 확인한 결과를 알려 주세요.')
         self._save(state)
 
     def pause(self,identifier,cancel=False):
@@ -473,7 +484,7 @@ class Engine:
                 if isinstance(replacement,dict) and 'additional' not in replacement and assigned[role].get('additional'):replacement['additional']=assigned[role]['additional']
                 assigned[role]=replacement;state['roles']=c.roles(assigned)
             state.pop('questions_pending',None)
-            state.pop('unverified_pending',None)  # resuming asks the AI to judge the same stage again
+            state.pop('rejected_pending',None);state.pop('unverified_pending',None)  # resuming asks the AI to judge the same stage again
             state.update(status='running',current_run=None,pending_run=None,error=None)
             return self._save(state)
 
@@ -583,7 +594,7 @@ class Engine:
                     if patch and subprocess.run(['git','-C',str(workspace),'apply','-'],input=patch,capture_output=True,timeout=60).returncode:raise ValueError('승인 대기 변경을 작업본에 되돌리지 못했습니다.')
                 if capture(workspace)['digest']!=kept['values']['verified_digest']:raise ValueError('되돌린 작업본이 검증한 코드와 다릅니다. 반영할 수 없습니다.')
             finally:os.close(lock)
-            for key in ('unverified_pending','restart_code','asked_again','approved_version'):state.pop(key,None)
+            for key in ('rejected_pending','unverified_pending','restart_code','asked_again','approved_version'):state.pop(key,None)
             state.update(kept['values'],status='awaiting_approval',stage='review',current_run=None,pending_run=None,error=None)
             return self._save(state)
 
@@ -644,6 +655,40 @@ class Engine:
             if pending['stage']=='test':
                 state.update(stage='review',status='running',feedback=pending['result']['summary'],error=None)
             else:state.update(status='awaiting_approval',review=dict(pending['result'],approved=True,confirmed_by_user=True),error=None)
+            return self._save(state)
+
+    def accept(self,identifier,data):
+        """The user leaves the AI's remaining findings as they are, after the automatic corrections ended.
+
+        Only for a judgement of the test or review AI on exactly this code, whose validation command did not
+        fail. The independent review still runs after an accepted test, and applying stays a separate step.
+        """
+        if set(data)!={'pending'}:raise ValueError('그대로 진행할 지적을 확인하세요.')
+        with self.lock:
+            state=detail(self.store,identifier);pending=state.get('rejected_pending')
+            if state['status']!='paused' or not pending:raise c.Conflict('남은 지적을 그대로 두고 진행할 수 있는 단계가 아닙니다.')
+            if data['pending']!=pending['id']:raise c.Conflict('남은 지적이 바뀌었습니다. 화면을 새로고침한 뒤 다시 확인하세요.')
+            if validation_result(state) not in ('pass','empty'):raise c.Conflict('검증 명령을 통과하지 못한 코드는 그대로 진행할 수 없습니다.')
+            for attempt in state['attempts']:
+                if attempt['run_id'] in self.runner.children:raise c.Conflict('이전 실행 종료를 기다리세요.')
+            if pending['stage']=='test':
+                # Starting a review that cannot finish would close the flow and lose this choice.
+                with self.store.connect() as db:used=db.execute('SELECT created_at,finished_at FROM workspace_runs WHERE flow_id=?',(identifier,)).fetchall()
+                if len(used)+len(c.members(state['roles']['review']))>state.get('max_runs',12):raise ValueError('남은 실행 횟수가 부족해 검수를 진행할 수 없습니다. 종료한 뒤 새 협업을 준비하세요.')
+                if busy_seconds(used)+60>state.get('max_seconds',1800):raise ValueError('남은 실행 시간이 부족해 검수를 진행할 수 없습니다. 종료한 뒤 새 협업을 준비하세요.')
+            if capture(runs.detail(self.store,state['parent'])['workspace'])['digest']!=pending['digest']:
+                raise c.Conflict('검수 이후 작업본이 변경되었습니다. 재개해서 다시 검증하세요.')
+            from .parallel_reviews import keep_notes,reset
+            reset(self,state)
+            result=dict(pending['result'],accepted_by_user=True)
+            findings=result['findings'] or [dict(title=result['summary'][:200] or '판정 이유 없음',file='파일 지정 없음',severity='medium',evidence=result['summary'],reproduction='')]
+            keep_notes(state,pending['stage'],findings,accepted=True)
+            state['acceptances']=(state.get('acceptances',[])+[dict(stage=pending['stage'],digest=pending['digest'],titles=[f['title'] for f in findings],accepted_at=now())])[-20:]
+            remember(state,'사용자','다음 지적은 고치지 않고 그대로 두기로 결정: '+' / '.join(f['title'] for f in findings)[:1800])
+            for key in ('rejected_pending','restart_code'):state.pop(key,None)
+            if result['unverified']:self.await_check(state,result);return state
+            if pending['stage']=='test':state.update(stage='review',status='running',current_run=None,pending_run=None,feedback=result['summary'],error=None)
+            else:state.update(status='awaiting_approval',current_run=None,review=dict(result,approved=True),error=None)
             return self._save(state)
 
     def diff(self,identifier):
