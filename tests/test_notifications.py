@@ -136,6 +136,12 @@ class NotifierTests(unittest.TestCase):
         self.assertEqual(self.titles(), [])
         run('failed', 3)
         self.assertEqual(self.titles(), ['직접 지시가 끝나지 못했습니다'])
+        # Integration reviews have no flow_id. Their parent graph owns the alert.
+        with self.store.connect() as db:
+            db.execute("UPDATE boards SET origin='internal' WHERE id=?", (task['board_id'],))
+        run('failed', 3)
+        run('succeeded', 125)
+        self.assertEqual(self.titles(), [])
 
     def test_many_at_once_become_one_and_a_failure_is_reported_once(self):
         created = [self.flow()[1] for _ in range(5)]

@@ -9,7 +9,7 @@ import time
 import uuid
 from . import collaboration as c, executions as runs, workflows, policies, task_routing
 from .git_setup import REPORT_FOLDERS
-from .parallel_reviews import SEVERITY,notes
+from .parallel_reviews import SEVERITY,extract,notes
 from .remote_graph import CHILD_GOAL
 from .workspace_artifacts import capture, patch_bytes, answers, settled
 from .validation_worker import arguments
@@ -22,6 +22,24 @@ CHILD_RUNS=20  # a plan and four rounds of implement, validate, test and review;
 
 def migrate(db):
     db.execute('CREATE TABLE IF NOT EXISTS task_graphs(id TEXT PRIMARY KEY,task_id TEXT NOT NULL,document TEXT NOT NULL,updated_at TEXT NOT NULL)')
+
+
+def integration_review(raw):
+    """The integration gate requires explicit approval backed by a reason."""
+    review = extract(raw)
+    if not isinstance(review, dict) or type(review.get('approved')) is not bool:
+        raise ValueError('통합 독립 검수의 승인 여부가 올바르지 않습니다.')
+    summary = review.get('summary')
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError('통합 독립 검수의 판단 근거가 비어 있습니다.')
+    if not review['approved']:
+        raise ValueError('통합 독립 검수가 승인하지 않았습니다. ' + summary.strip())
+    findings = review.get('findings', [])
+    low_only = isinstance(findings, list) and all(
+        isinstance(item, dict) and item.get('severity') == 'low' for item in findings)
+    if review.get('verdict', 'pass') != 'pass' or review.get('unverified') or not low_only:
+        raise ValueError('통합 독립 검수의 승인과 지적 또는 미확인 항목이 함께 있습니다. ' + summary.strip())
+    return review
 
 
 def order(nodes):
@@ -310,9 +328,7 @@ class Engine:
                     if capture(state['integration'])['digest']!=state['integration_digest']:raise ValueError('검증 중 통합 작업본이 변경되었습니다.')
                     if state['status']=='validating':
                         state.update(status='reviewing',integration_run=None,no_tests=no_tests(self.store,run['id']));self.save(state);return
-                    from .parallel_reviews import extract
-                    review=extract(answers(self.store,run['id'],final_only=True))
-                    if not isinstance(review,dict) or review.get('approved') is not True:raise ValueError('통합 독립 검수가 승인하지 않았습니다.')
+                    review=integration_review(answers(self.store,run['id'],final_only=True))
                     state.update(status='awaiting_apply',review=review);self.save(state);return
                 for node in state['nodes']:
                     if node['status']=='preparing_remote':self.launch_remote(state,node)

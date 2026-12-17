@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import time
 import unittest
+from unittest.mock import patch
 from kanban import task_graph as g, workflows as w, executions as r, collaboration as c
 from tests import test_executions as fixtures
 
@@ -19,6 +20,19 @@ if '--print' in sys.argv:
 else:
  print(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':text}}));print(json.dumps({'type':'turn.completed'}))
 '''
+class IntegrationReviewTests(unittest.TestCase):
+    def test_low_findings_can_be_left_for_the_user(self):
+        result = dict(approved=True, summary='Minor wording', findings=[dict(severity='low')])
+        self.assertEqual(g.integration_review(json.dumps(result)), result)
+
+    def test_incomplete_or_contradictory_approval_is_blocked(self):
+        for changes in (dict(approved=1), dict(summary=None), dict(verdict='unverified'),
+                        dict(unverified=['missing check']), dict(findings=[dict(severity='medium')]),
+                        dict(findings=[dict(severity='high')]), dict(findings=None)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                g.integration_review(json.dumps(dict(dict(approved=True, summary='ok'), **changes)))
+
+
 class GraphTests(unittest.TestCase):
     setUpBase=fixtures.ExecutionTests.setUp
     task=fixtures.ExecutionTests.task
@@ -57,6 +71,26 @@ class GraphTests(unittest.TestCase):
         evidence=self.graphs.diff(graph['id']);self.assertIn('a.txt',evidence['patch']);self.assertIn('b.txt',evidence['patch'])
         self.assertEqual(self.graphs.apply(graph['id'],evidence['digest'])['status'],'applied')
         self.assertEqual((self.project/'a.txt').read_text(),'20');self.assertEqual((self.project/'b.txt').read_text(),'22')
+    def check_blocked_review(self, result, reason):
+        data=self.data()
+        data['nodes'][1]['goal']='NODE_B FIX_B'
+        graph=self.graphs.create(data)
+        self.graphs.start(graph['id'])
+        with patch.object(g, 'answers', return_value=json.dumps(result)):
+            state=self.drive(graph)
+        self.assertEqual(state['status'], 'integration_failed')
+        self.assertIn(reason, state['error'])
+        self.assertEqual((self.project/'a.txt').read_text(), '0')
+
+    def test_integration_requires_review_reason(self):
+        self.check_blocked_review(dict(approved=True, summary='  '), '판단 근거')
+
+    def test_integration_shows_rejection_reason(self):
+        self.check_blocked_review(dict(approved=False, summary='missing boundary check'), 'missing boundary check')
+
+    def test_integration_blocks_conflicting_approval(self):
+        self.check_blocked_review(dict(approved=True, verdict='fail', summary='conflicting verdict'), 'conflicting verdict')
+
     def test_cycles_missing_dependencies_and_scope_validation(self):
         data=self.data();data['nodes'][0]['depends_on']=['b'];data['nodes'][1]['depends_on']=['a']
         with self.assertRaises(ValueError):g.definition(data)

@@ -120,6 +120,8 @@ def waiting(store):
                 WHERE flow_id IS NULL AND tool<>'validator' AND finished_at>? ''', (since,)):
             if row['task_id'] not in tasks or row['status'] not in ('succeeded', 'failed', 'interrupted'):
                 continue
+            if tasks[row['task_id']]['board_id'] in internal:
+                continue  # Internal integration runs have no flow_id, but are not direct instructions.
             seconds = (datetime.fromisoformat(row['finished_at']) - datetime.fromisoformat(row['created_at'])).total_seconds()
             if row['status'] != 'succeeded':
                 add('run:' + row['id'], tasks[row['task_id']], '직접 지시가 끝나지 못했습니다', row['error'] or '출력을 확인해 주세요.', '/chat')

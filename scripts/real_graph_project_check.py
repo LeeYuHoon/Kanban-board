@@ -137,7 +137,9 @@ def main():
             report['untouched_before_apply'] = sorted(p.name for p in project.iterdir() if p.name not in ('.git', '.gitignore')) == ['AGENTS.md', 'README.md', 'task-reports']
             report['waiting'] = [item['title'] for item in overview.overview(store)['attention']]
             report['notifications'] = sorted(key.split(':')[0] for key in notifications.waiting(store))
+            report['review'] = state.get('review')
             applied = graphs.apply(graph['id'], graphs.diff(graph['id'])['digest'])
+            report['notifications_after'] = sorted(key.split(':')[0] for key in notifications.waiting(store))
             report.update(status=applied['status'], error=applied.get('error'), waiting_after=[item['title'] for item in overview.overview(store)['attention']],
                           children={node['id']: w.detail(store, node['flow_id'])['status'] for node in applied['nodes']},
                           projects=[b['name'] for b in overview.classify(store.boards()) if b['kind'] == 'project'])
@@ -152,6 +154,8 @@ def main():
         graphs.stop(); flows.stop(); runner.stop()
     report['passed'] = (report.get('status') == 'applied' and bool(report.get('judge')) and report['untouched_before_apply'] and parallel
                         and report['waiting'] == ['단어 빈도 도구'] and report['waiting_after'] == [] and set(report['children'].values()) == {'applied'}
+                        and report['notifications'] == ['graph'] and not report['notifications_after']
+                        and report['review']['approved'] is True and bool(report['review']['summary'].strip())
                         and report['projects'] == ['단어 빈도 도구'])
     output = Path(__file__).resolve().parents[1] / '.local' / 'real-graph-project-check.json'
     output.write_text(json.dumps(report, indent=1, ensure_ascii=False))
