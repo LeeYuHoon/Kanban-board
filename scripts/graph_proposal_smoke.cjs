@@ -60,7 +60,12 @@ await start();browser=await chromium.launch({headless:true,executablePath:'/Appl
 const context=await browser.newContext({viewport:{width:1440,height:1100}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 const taskURL=()=>base+'/#task/'+taskId;
 await page.goto(taskURL());await page.waitForFunction(()=>document.querySelector('#execution-access')?.textContent.includes('./kanban open'));
-const capability=JSON.parse(fs.readFileSync(path.join(temp,'access.json'),'utf8'));await page.goto(base+'/#access='+capability.token);await page.waitForFunction(()=>location.hash==='#home');await page.goto(taskURL());await page.waitForFunction(()=>document.querySelector('#execution-access')?.textContent.includes('시작·중단'));
+const capability=JSON.parse(fs.readFileSync(path.join(temp,'access.json'),'utf8'));
+// The hash changes before the server sets the execution cookie.
+const access=page.waitForResponse(r=>r.url()===base+'/api/execution/access'&&r.request().method()==='POST');
+await page.goto(base+'/#access='+capability.token);
+assert.ok((await access).ok());
+await page.goto(taskURL());await page.waitForFunction(()=>document.querySelector('#execution-access')?.textContent.includes('시작·중단'));
 await page.waitForFunction(()=>!document.querySelector('#flow-start').disabled);
 await page.locator('#flow-preset').selectOption('custom');await page.locator('#flow-validation').fill('["python3","-m","unittest","test_app"]');
 await page.locator('#flow-start').click();await page.waitForFunction(()=>document.querySelector('#task-status')?.textContent==='계획 확인 필요',{},{timeout:30000});
