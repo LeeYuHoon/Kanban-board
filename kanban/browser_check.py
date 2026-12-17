@@ -38,7 +38,7 @@ MAX_NOTES = 12
 MAX_COPY = 300 * 1024 * 1024
 CLICK_SECONDS = 120   # for pressing controls on all pages together
 KEY_SECONDS = 90      # for using all pages with the keyboard together
-TYPE_SECONDS = 150    # for filling in the forms of all pages together
+TYPE_SECONDS = 200    # for filling in the forms of all pages together
 SHOT = re.compile(r'[0-9]-(desktop|mobile|click-[0-9]|typed-[0-9])\.jpg')
 
 
@@ -167,9 +167,9 @@ def context(store, state):
         text += '키보드 결과는 데스크톱 크기에서 실제 키 입력으로 확인한 것입니다. 초점 표시는 초점이 있을 때와 없을 때의 화면을 비교했습니다. 적힌 키보드 동작과 초점 표시는 확인하지 못한 항목으로 보고하지 말고, 목표와 맞는지 판단하세요. '
     typed = any((page.get('typing') or {}).get('forms') for page in report['pages'])
     if typed:
-        text += ('입력 결과는 페이지를 열면 보이는 칸에 실제로 글자를 적고 보낸 것입니다. 날짜와 목록은 값을 직접 골랐습니다. 무엇을 받고 막아야 하는지는 검사가 알지 못하니, 적힌 결과를 목표와 비교해 판단하세요. '
+        text += ('입력 결과는 페이지를 열면 보이는 칸과, 한 번 누르거나 고르거나 보낸 뒤 나타나는 칸에 실제로 글자를 적고 보낸 것입니다. 나타난 칸은 매번 새로 연 화면에서 다시 눌러 확인했습니다. 날짜와 목록은 값을 직접 골랐습니다. 무엇을 받고 막아야 하는지는 검사가 알지 못하니, 적힌 결과를 목표와 비교해 판단하세요. '
                  '적힌 입력, 경계값, 안내, 긴 글 결과는 확인하지 못한 항목으로 보고하지 마세요. 휴대폰 자판은 띄우지 않았으니 자판 종류는 적힌 type과 inputmode로 판단하세요. '
-                 '한글 조합 중의 동작, 붙여넣기, 누른 뒤에 나타나는 칸은 실행하지 않았습니다. ')
+                 '한글 조합 중의 동작과 붙여넣기는 실행하지 않았습니다. 여기에 적히지 않은 칸은 적어 보지 않은 것입니다. ')
     if any(page.get('clicks') for page in report['pages']):
         return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
                        '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. ' + ('' if typed else '글자 입력, ') + '끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
@@ -622,7 +622,7 @@ def typing(browser, port, report, paths, out, own_server):
             page['notes'].append('시간 제한으로 이 화면의 입력은 확인하지 않았습니다.')
             continue
         try:
-            found = browser_typing.explore(browser, 'http://127.0.0.1:%d' % port, path, out, index, own_server, min(left, browser_typing.SECONDS))
+            found = browser_typing.explore(browser, 'http://127.0.0.1:%d' % port, path, out, index, own_server, page.get('clicks', []), min(left, browser_typing.SECONDS))
         except (TimeoutError, ValueError) as exc:
             if isinstance(exc, Environment):
                 raise
