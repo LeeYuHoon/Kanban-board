@@ -264,6 +264,17 @@ class BrowserTests(unittest.TestCase):
         self.assertIn('“주인” 선택 칸을 누른 뒤 나타났지만 Tab으로 갈 수 없는 조작 요소: “몰래”', notes)
         self.assertIn('“주인” 선택 칸을 누른 뒤 이어서 Tab을 누르면: “확인” 버튼 → “창 열기” 버튼 · 이제 Tab으로 가지 않는 요소: “친구 화면”', text)
 
+    def test_tab_goes_on_from_the_focus_when_the_pressed_row_is_gone(self):
+        # The next row takes the place of the pressed one, so the place must not stand for the pressed button.
+        body = '''<ul id="l"><li><input type="checkbox" aria-label="하린 고르기"><button onclick="take(this)">하린 받음</button></li><li><input type="checkbox" aria-label="준호 고르기"><button onclick="take(this)">준호 받음</button></li></ul>
+<button>더하기</button><ul id="m"></ul><script>function take(b){const r=b.parentNode,n=r.nextElementSibling||r.previousElementSibling;%sr.remove();m.innerHTML+='<li><button>되돌리기</button></li>';}</script>'''
+        page, text = self.keyboard(body % 'n.querySelector("input").focus();')
+        view = page['keyboard']['views'][0]
+        self.assertEqual((view['label'], view['focus'], view['order'], view['gone']), ('하린 받음', '“준호 고르기” 선택 칸', ['“준호 받음” 버튼', '“더하기” 버튼', '“되돌리기” 버튼'], ['하린 고르기']), text)
+        page, text = self.keyboard(body % '')
+        self.assertTrue(page['keyboard']['views'][0]['lost'], text)
+        self.assertIn('“하린 받음” 버튼을 누른 뒤 초점이 어느 요소에도 남지 않음, 이어서 Tab을 누르면: ', text)
+
     def test_links_to_other_pages_are_followed_and_come_back(self):
         folder = self.site(index_html=HEAD % '처음' + '''<h1>처음</h1><a href="#here">이 화면</a><a href="two.html">둘째로</a><a href="gone.html">없는 곳</a><a href="two.html" target="_blank">새 창</a>
 <a href="two.html?b" onclick="event.preventDefault()">막힌 링크</a><a href="https://example.com/">바깥</a><button onclick="m.hidden=false">메뉴</button><p id="m" hidden><a href="three.html">셋째로</a></p>''',
