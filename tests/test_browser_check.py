@@ -68,7 +68,7 @@ class BrowserTests(unittest.TestCase):
         self.out = self.root / ('out-' + uuid.uuid4().hex[:6])
         if keys:
             return b.check(folder, None, b.config(settings), self.out)
-        with patch.object(b, 'keys'), patch.object(b, 'typing'):   # several seconds a page; the keyboard tests and the flow tests run it
+        with patch.object(b, 'keys'), patch.object(b, 'typing'), patch.object(b, 'links'):   # several seconds a page; the keyboard tests and the flow tests run it
             return b.check(folder, None, b.config(settings), self.out)
 
     def test_a_good_page_passes_with_captures_at_both_sizes(self):
@@ -252,9 +252,39 @@ class BrowserTests(unittest.TestCase):
         page, text = self.keyboard('<style>p{opacity:0}@keyframes v{to{opacity:1}}@media (prefers-reduced-motion:no-preference){p{animation:v .2s forwards}}</style><h1>제목</h1><p>사라진 본문</p>')
         self.assertIn('움직임 줄이기 설정에서 보이지 않는 글자가 있습니다', '\n'.join(page['notes']))
 
+    def test_tab_is_followed_again_after_a_press_that_changes_where_it_can_go(self):
+        page, text = self.keyboard('''<a href="#x">위</a><label><input type="radio" name="v" checked onchange="show()">친구</label><label><input type="radio" name="v" onchange="show()">주인</label>
+<div id="f"><a href="other.html">친구 화면</a></div><div id="o" hidden><button style="outline:none">확인</button><span onclick="1" style="cursor:pointer">몰래</span></div><button onclick="d.showModal()">창 열기</button>
+<dialog id="d"><button onclick="d.close()">닫기</button></dialog><script>const show=()=>{const own=document.querySelectorAll('input')[1].checked;f.hidden=own;o.hidden=!own;}</script>''')
+        owner, dialog = page['keyboard']['views']
+        self.assertEqual((owner['label'], owner['order'], owner['gone'], owner['restored']), ('주인', ['“확인” 버튼', '“창 열기” 버튼'], ['친구 화면'], True), text)
+        self.assertEqual((dialog['label'], dialog['focus']), ('창 열기', '“닫기” 버튼'), text)
+        notes = '\n'.join(page['notes'])
+        self.assertIn('“주인” 선택 칸을 누른 뒤 나타난 요소 중 초점이 가도 모양이 바뀌지 않는 것: “확인” 버튼', notes)
+        self.assertIn('“주인” 선택 칸을 누른 뒤 나타났지만 Tab으로 갈 수 없는 조작 요소: “몰래”', notes)
+        self.assertIn('“주인” 선택 칸을 누른 뒤 이어서 Tab을 누르면: “확인” 버튼 → “창 열기” 버튼 · 이제 Tab으로 가지 않는 요소: “친구 화면”', text)
+
+    def test_links_to_other_pages_are_followed_and_come_back(self):
+        folder = self.site(index_html=HEAD % '처음' + '''<h1>처음</h1><a href="#here">이 화면</a><a href="two.html">둘째로</a><a href="gone.html">없는 곳</a><a href="two.html" target="_blank">새 창</a>
+<a href="two.html?b" onclick="event.preventDefault()">막힌 링크</a><a href="https://example.com/">바깥</a><button onclick="m.hidden=false">메뉴</button><p id="m" hidden><a href="three.html">셋째로</a></p>''',
+                           two_html=HEAD % '둘째' + '<h1>둘째 화면</h1><a href="index.html">처음으로</a>', three_html=HEAD % '셋째' + '<h1>셋째</h1><script>missing()</script>')
+        with patch.object(b, 'typing'):
+            report = b.check(folder, None, b.config(dict(AUTO, paths=['/index.html'])), self.root / 'out-links')
+        page, text = report['pages'][0], b.describe(report)
+        items = {item['label']: item for item in page['links']['items']}
+        self.assertEqual(list(items), ['둘째로', '없는 곳', '새 창', '막힌 링크', '셋째로'], text)
+        two = items['둘째로']
+        self.assertEqual((two['to'], two['heading'], two['enter'], two['back']), ('/two.html', '둘째 화면', True, dict(label='처음으로', ok=True)), text)
+        self.assertEqual((items['없는 곳']['status'], items['새 창']['window'], items['막힌 링크']['to'], items['셋째로']['way'], items['셋째로']['back']), (404, True, None, '“메뉴” 버튼을 누른 뒤', None), text)
+        self.assertEqual((page['links']['outside'], page['problems']), (['바깥'], []), text)
+        notes = '\n'.join(page['notes'])
+        self.assertIn('링크: “없는 곳” → /gone.html 페이지가 열리지 않습니다 (HTTP 404)', notes)
+        self.assertIn('링크: “셋째로” → /three.html 화면에서 스크립트 오류', notes)
+        self.assertIn('“둘째로” → 같은 탭에서 /two.html 열림 (제목 “둘째”, 큰 제목 “둘째 화면”) · Enter로도 같은 곳으로 감 · 그 화면의 “처음으로” 링크로 돌아옴', text)
+
     def typed(self, body, **server):
         """The form check alone on a one-page site, as `typing` runs it."""
-        with patch.object(b, 'press'), patch.object(b, 'keys'):
+        with patch.object(b, 'press'), patch.object(b, 'keys'), patch.object(b, 'links'):
             self.out = self.root / ('out-' + uuid.uuid4().hex[:6])
             report = b.check(self.site(index_html=HEAD % '입력' + body, **server.pop('files', {})), None, b.config(dict(AUTO, **server)), self.out)
         return report['pages'][0], b.describe(report)

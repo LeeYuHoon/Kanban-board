@@ -17,7 +17,7 @@ const id=()=>[...Array(32)].map(()=>Math.floor(Math.random()*16).toString(16)).j
 await start();
 // The stand-in writes a page: broken the first time, fixed once it is told what the browser saw.
 for(const name of ['codex','claude']){const file=path.join(temp,'bin',name),text=fs.readFileSync(file,'utf8');
- const changed=text.replace("if '--print' in sys.argv:",()=>"page='<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>복사 화면</title><body style=\"font:20px sans-serif\"><h1>복사 화면</h1><div id=\"wide\" style=\"width:700px;background:#cde\">넓은 표</div><button onclick=\"this.after(1,2);navigator.clipboard.writeText(document.title)\">제목 복사</button><form onsubmit=\"event.preventDefault();this.after(this.n.value+&quot; 저장&quot;)\"><input name=\"n\" aria-label=\"이름\" placeholder=\"예: 지우\"><button>저장</button></form><div><button onclick=\"memo.hidden=false\">메모 쓰기</button></div><p id=\"memo\" hidden><input aria-label=\"메모\"><button>남기기</button></p>'\nif '구현 담당' in prompt:pathlib.Path('index.html').write_text(page+('' if '스크립트 오류' in prompt else '<script>notDefined()</script>'))\nif '--print' in sys.argv:");
+ const changed=text.replace("if '--print' in sys.argv:",()=>"page='<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>복사 화면</title><body style=\"font:20px sans-serif\"><h1>복사 화면</h1><div id=\"wide\" style=\"width:700px;background:#cde\">넓은 표</div><button onclick=\"this.after(1,2);navigator.clipboard.writeText(document.title)\">제목 복사</button><form onsubmit=\"event.preventDefault();this.after(this.n.value+&quot; 저장&quot;)\"><input name=\"n\" aria-label=\"이름\" placeholder=\"예: 지우\"><button>저장</button></form><div><button onclick=\"memo.hidden=false\">메모 쓰기</button></div><p id=\"memo\" hidden><input aria-label=\"메모\"><button>남기기</button></p><p><a href=\"index.html?list\">목록으로</a></p>'\nif '구현 담당' in prompt:pathlib.Path('index.html').write_text(page+('' if '스크립트 오류' in prompt else '<script>notDefined()</script>'))\nif '--print' in sys.argv:");
  assert.notEqual(changed,text);fs.writeFileSync(file,changed);}
 browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
 const context=await browser.newContext({viewport:{width:1440,height:900},acceptDownloads:true}),page=await context.newPage(),errors=[];
@@ -81,8 +81,9 @@ await step('버튼을 눌러 본 결과가 목록으로 보임',async()=>{
 });
 await step('키보드로 지나간 순서와 초점 표시, 움직임 줄이기 결과가 보임',async()=>{
  const keys=page.locator('.browser-keys');assert.equal(await keys.count(),1);
- assert.match(await keys.locator('summary').textContent(),/Tab 4곳 · 초점 모두 보임/);await keys.locator('summary').click();
+ assert.match(await keys.locator('summary').textContent(),/Tab 5곳 · 초점 모두 보임/);await keys.locator('summary').click();
  assert.match(await keys.textContent(),/제목 복사 Enter복사한 내용 1줄, 5자/);
+ assert.match(await keys.textContent(),/누른 뒤의 Tab 순서메모 쓰기.*“메모” 입력란 → “남기기” 버튼 → “목록으로” 링크/);
  assert.match(await page.locator('.browser-page').first().textContent(),/움직임 줄이기: 처음부터 움직이는 요소가 없습니다/);
  if(shots)await page.screenshot({path:path.join(out,'keys.png'),fullPage:true});
 });
@@ -93,6 +94,12 @@ await step('입력한 값과 보낸 결과가 보임',async()=>{
  assert.match(await typing.nth(0).textContent(),/이름 지우보낸 결과새로 보임: “지우 저장”.*공백만/);
  const src=await typing.locator('a').first().getAttribute('href');assert.equal((await page.request.get(base+src)).headers()['content-type'],'image/jpeg');
  if(shots)await page.screenshot({path:path.join(out,'typing.png'),fullPage:true});
+});
+await step('링크를 눌러 옮겨 간 곳이 보임',async()=>{
+ const links=page.locator('.browser-links');assert.equal(await links.count(),1);
+ assert.match(await links.locator('summary').textContent(),/링크 확인 · 1개/);await links.locator('summary').click();
+ assert.match(await links.textContent(),/목록으로\/index\.html\?list 열림 복사 화면/);
+ if(shots)await page.screenshot({path:path.join(out,'links.png'),fullPage:true});
 });
 await step('390px에서 가로로 넘치지 않음',async()=>{
  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);
