@@ -68,7 +68,7 @@ class BrowserTests(unittest.TestCase):
         self.out = self.root / ('out-' + uuid.uuid4().hex[:6])
         if keys:
             return b.check(folder, None, b.config(settings), self.out)
-        with patch.object(b, 'keys'):   # several seconds a page; the keyboard tests and the flow tests run it
+        with patch.object(b, 'keys'), patch.object(b, 'typing'):   # several seconds a page; the keyboard tests and the flow tests run it
             return b.check(folder, None, b.config(settings), self.out)
 
     def test_a_good_page_passes_with_captures_at_both_sizes(self):
@@ -251,6 +251,65 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual((page['motion']['normal'], page['motion']['reduced']), (1, 0), text)
         page, text = self.keyboard('<style>p{opacity:0}@keyframes v{to{opacity:1}}@media (prefers-reduced-motion:no-preference){p{animation:v .2s forwards}}</style><h1>제목</h1><p>사라진 본문</p>')
         self.assertIn('움직임 줄이기 설정에서 보이지 않는 글자가 있습니다', '\n'.join(page['notes']))
+
+    def typed(self, body, **server):
+        """The form check alone on a one-page site, as `typing` runs it."""
+        with patch.object(b, 'press'), patch.object(b, 'keys'):
+            self.out = self.root / ('out-' + uuid.uuid4().hex[:6])
+            report = b.check(self.site(index_html=HEAD % '입력' + body, **server.pop('files', {})), None, b.config(dict(AUTO, **server)), self.out)
+        return report['pages'][0], b.describe(report)
+
+    def test_a_form_is_filled_sent_and_tried_at_its_limits(self):
+        page, text = self.typed('''<form novalidate><label for="n">이름</label><input id="n" required placeholder="예: 지우" aria-describedby="ne"><p id="ne"></p>
+<label for="a">금액</label><p id="ah">나만 봐요</p><input id="a" required inputmode="numeric" aria-describedby="ah ae"><p id="ae"></p><button>만들기</button></form><h2 id="p"></h2><div id="d" hidden><p>다 됐어요</p><button id="b">고치기</button></div>
+<script>const $=i=>document.getElementById(i),f=document.querySelector('form');
+const check=()=>{const n=$('n').value.trim()?'':'이름을 적어 주세요',v=+$('a').value.replace(/,/g,''),a=v>=1000&&v<=50000?'':'1천 원부터 5만 원까지예요';$('ne').textContent=n;$('ae').textContent=a;return !n&&!a;};
+let sent=false;f.oninput=e=>{$('p').textContent=$('n').value;if(e.target.id==='a'&&/^[\\d,]+$/.test(e.target.value))e.target.value=(+e.target.value.replace(/,/g,'')).toLocaleString('en');if(sent)check();};
+f.onsubmit=e=>{e.preventDefault();sent=true;if(check()){f.hidden=true;$('d').hidden=false;}};$('b').onclick=()=>{f.hidden=false;$('d').hidden=true;};</script>''')
+        form = page['typing']['forms'][0]
+        self.assertEqual([(f['label'], f['typed'], f['held']) for f in form['fields']], [('이름', '지우', '지우'), ('금액', '10000', '10,000')], text)
+        self.assertEqual(form['fields'][0]['new'], ['지우'], 'a live preview is seen')
+        self.assertEqual(form['fields'][1]['middle'], dict(start='123,456', value='1,293,456', after=False), 'the script moves the cursor to the end')
+        self.assertIn('다 됐어요', form['result'])
+        self.assertEqual(form['back'], dict(label='고치기', kept=True))
+        tries = {p['label']: {t['value']: (t['verdict'], t['text']) for t in p['tries']} for p in form['probes']}
+        self.assertEqual(tries['이름']['   '], ('refused', '이름을 적어 주세요'))
+        self.assertEqual({k: v[0] for k, v in tries['금액'].items() if k in ('999', '1000', '50000', '50001')}, {'999': 'refused', '1000': 'accepted', '50000': 'accepted', '50001': 'refused'}, text)
+        self.assertEqual(tries['금액']['999'][1], '1천 원부터 5만 원까지예요', 'without the help text that is always there')
+        self.assertEqual([p['cleared'] for p in form['probes']], [True, True])
+        self.assertFalse(form['long']['tag'])
+        self.assertFalse(page['problems'] + page['notes'])
+        self.assertEqual([shot['name'] for shot in form['shots']], ['0-typed-0.jpg', '0-typed-1.jpg'])
+        for shot in form['shots']:
+            self.assertTrue(b.SHOT.fullmatch(shot['name']) and (self.out / shot['name']).is_file())
+        self.assertIn('커서는 다른 자리로 튐', text)
+
+    def test_what_goes_wrong_with_typed_text_is_found(self):
+        page, text = self.typed('''<input id="t" placeholder="할 일"><button onclick="l.innerHTML+='<li style=white-space:nowrap>'+t.value+'</li>'">추가</button><ul id="l"></ul><script>const t=document.querySelector('#t'),l=document.querySelector('#l');</script>''')
+        notes = '\n'.join(page['notes'])
+        self.assertIn('실제 HTML로 처리됩니다', notes)
+        self.assertRegex(notes, r'모바일 390px에서 긴 글을 적어 보낸 뒤 가로로 \d+px 넘칩니다')
+        self.assertIn('새로 보임: “예시 할 일”', page['typing']['forms'][0]['result'])
+        self.assertFalse(page['problems'], 'the reviewers weigh these')
+        page, _ = self.typed('<form onsubmit="event.preventDefault();missing()"><input aria-label="이름"><button>저장</button></form>')
+        self.assertIn('입력: 예시 값을 보낸 뒤 처리되지 않은 스크립트 오류', '\n'.join(page['problems']))
+        page, _ = self.typed('<input aria-label="이름" oninput="for(;;);">')
+        self.assertIn('입력하거나 보내는 중에 페이지가 응답하지 않습니다.', page['problems'])
+
+    def test_forms_the_browser_itself_checks(self):
+        page, text = self.typed('''<form onsubmit="event.preventDefault();this.hidden=true;document.body.append('보냈어요')"><label>메일 <input type="email" required></label><label>나이 <input type="number" min="14" max="99" required></label>
+<select aria-label="지역"><option value="">고르세요</option><option>서울</option></select><label><input type="checkbox" required>동의</label><input type="password" aria-label="비밀번호" minlength="8"><input type="file"><button>가입</button></form>''')
+        form = page['typing']['forms'][0]
+        self.assertEqual([f['typed'] for f in form['fields']], ['test@example.com', '56', '서울', 'on', 'Example-1234'], text)
+        self.assertIn('보냈어요', form['result'])
+        tries = {p['label']: {t['value']: t['verdict'] for t in p['tries']} for p in form['probes']}
+        self.assertEqual(tries['메일'], {'example': 'refused'})
+        self.assertEqual({k: tries['나이'][k] for k in ('13', '14', '99', '100')}, {'13': 'refused', '14': 'accepted', '99': 'accepted', '100': 'refused'}, text)
+        page, text = self.typed('<form><input aria-label="이름" oninput="document.querySelector(\'button\').disabled=this.value.length<90"><button disabled>저장</button></form>')
+        self.assertTrue(page['typing']['forms'][0]['stuck'])
+        self.assertIn('예시 값이 받아들여지지 않아', text)
+        page, text = self.typed('<p>글만 있음</p>')
+        self.assertEqual((page['typing'], '입력:' in text), (dict(forms=[], left=0), False))
 
     def test_presses_are_bounded_and_can_be_turned_off(self):
         many = ''.join('<p><button onclick="this.after(1)">행 %d</button></p>' % i for i in range(30)) + '<a href="#x" onclick="this.after(2)">다른 종류</a>'

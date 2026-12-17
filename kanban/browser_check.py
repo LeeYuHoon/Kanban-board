@@ -38,7 +38,8 @@ MAX_NOTES = 12
 MAX_COPY = 300 * 1024 * 1024
 CLICK_SECONDS = 120   # for pressing controls on all pages together
 KEY_SECONDS = 90      # for using all pages with the keyboard together
-SHOT = re.compile(r'[0-9]-(desktop|mobile|click-[0-9])\.jpg')
+TYPE_SECONDS = 150    # for filling in the forms of all pages together
+SHOT = re.compile(r'[0-9]-(desktop|mobile|click-[0-9]|typed-[0-9])\.jpg')
 
 
 class Environment(ValueError):
@@ -116,6 +117,7 @@ def images(store, run):
     if not report:
         return []
     names = [item['screenshot'] for page in report['pages'] for item in [page] + page.get('clicks', []) if item.get('screenshot')]
+    names += [shot['name'] for page in report['pages'] for form in (page.get('typing') or {}).get('forms', []) for shot in form['shots']]
     found = [folder(store, report['run_id']) / name for name in names]
     return [str(path) for path in found if path.is_file()]
 
@@ -141,8 +143,8 @@ def describe(report):
                                           ' 누르지 않은 것 %d개.' % page['clicks_left'] if page.get('clicks_left') else ''))
             lines += ['    %d. %s%s → %s%s' % (number, '(새로 연 화면) ' if click['fresh'] else '', clip(click['label'], 80), click['result'], ' · 캡처: ' + click['screenshot'] if click.get('screenshot') else '')
                       for number, click in enumerate(page['clicks'], 1)]
-        from . import browser_keys
-        lines += browser_keys.describe(page)
+        from . import browser_keys, browser_typing
+        lines += browser_keys.describe(page) + browser_typing.describe(page)
     if report.get('server_output'):
         lines += ['서버 출력:', report['server_output'][-2000:]]
     return '\n'.join(lines) + '\n'
@@ -163,9 +165,14 @@ def context(store, state):
         text += '움직임 줄이기 결과는 그 설정으로 페이지를 다시 열어 잰 것입니다. 스크립트가 직접 그리는 움직임과 조작한 뒤의 움직임은 재지 않았습니다. '
     if any((page.get('keyboard') or {}).get('stops') for page in report['pages']):
         text += '키보드 결과는 데스크톱 크기에서 실제 키 입력으로 확인한 것입니다. 초점 표시는 초점이 있을 때와 없을 때의 화면을 비교했습니다. 적힌 키보드 동작과 초점 표시는 확인하지 못한 항목으로 보고하지 말고, 목표와 맞는지 판단하세요. '
+    typed = any((page.get('typing') or {}).get('forms') for page in report['pages'])
+    if typed:
+        text += ('입력 결과는 페이지를 열면 보이는 칸에 실제로 글자를 적고 보낸 것입니다. 날짜와 목록은 값을 직접 골랐습니다. 무엇을 받고 막아야 하는지는 검사가 알지 못하니, 적힌 결과를 목표와 비교해 판단하세요. '
+                 '적힌 입력, 경계값, 안내, 긴 글 결과는 확인하지 못한 항목으로 보고하지 마세요. 휴대폰 자판은 띄우지 않았으니 자판 종류는 적힌 type과 inputmode로 판단하세요. '
+                 '한글 조합 중의 동작, 붙여넣기, 누른 뒤에 나타나는 칸은 실행하지 않았습니다. ')
     if any(page.get('clicks') for page in report['pages']):
         return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
-                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. 글자 입력, 끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
+                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. ' + ('' if typed else '글자 입력, ') + '끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
     return text + '클릭·입력 같은 조작과 외부 서비스는 이 검사에서 실행하지 않았습니다.\n'
 
 
@@ -602,6 +609,30 @@ def keys(browser, port, report, paths, own_server, operate):
                 page['keyboard'] = found
 
 
+def typing(browser, port, report, paths, out, own_server):
+    """Fill in and send the forms of every page that still has no problem."""
+    from . import browser_typing
+    deadline = time.monotonic() + TYPE_SECONDS
+    for index, path in enumerate(paths):
+        page = next(page for page in report['pages'] if page['path'] == path and page['viewport'] == 'desktop')
+        if page['problems']:
+            continue
+        left = deadline - time.monotonic()
+        if left < 15:
+            page['notes'].append('시간 제한으로 이 화면의 입력은 확인하지 않았습니다.')
+            continue
+        try:
+            found = browser_typing.explore(browser, 'http://127.0.0.1:%d' % port, path, out, index, own_server, min(left, browser_typing.SECONDS))
+        except (TimeoutError, ValueError) as exc:
+            if isinstance(exc, Environment):
+                raise
+            page['notes'].append('입력 확인을 마치지 못했습니다: ' + clip(str(exc), 200))
+            continue
+        page['problems'] += found.pop('problems')
+        page['notes'] += found.pop('notes')
+        page['typing'] = found
+
+
 def check(workspace, base, settings, out):
     """Run the whole check and save report.json with the captures in `out`."""
     if not chrome():
@@ -632,6 +663,8 @@ def check(workspace, base, settings, out):
                 if settings.get('clicks', True):
                     press(browser, server.port, report, paths, out, bool(settings['command']))
                 keys(browser, server.port, report, paths, bool(settings['command']), settings.get('clicks', True))
+                if settings.get('clicks', True):
+                    typing(browser, server.port, report, paths, out, bool(settings['command']))
             report['server_output'] = server.output()
         finally:
             if browser:

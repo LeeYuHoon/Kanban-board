@@ -16,7 +16,7 @@ MAX_ACTIONS = 12     # controls operated on one page
 MAX_INNER = 8        # Tab presses inside one element, such as the parts of a date field
 SECONDS = 45         # for one page
 KIND = dict(button='버튼', tab='탭', check='선택 칸', select='목록', fold='접기', link='링크', field='입력란', frame='안쪽 페이지', other='요소')
-KEYS = dict(Tab=('Tab', 9, ''), Enter=('Enter', 13, '\r'), Space=(' ', 32, ' '), Escape=('Escape', 27, ''),
+KEYS = dict(Tab=('Tab', 9, ''), Enter=('Enter', 13, '\r'), Space=(' ', 32, ' '), Escape=('Escape', 27, ''), Backspace=('Backspace', 8, ''),
             ArrowRight=('ArrowRight', 39, ''), ArrowLeft=('ArrowLeft', 37, ''))
 NAMES = dict(ArrowRight='오른쪽 방향키', ArrowLeft='왼쪽 방향키', Escape='Esc')
 QUIET = '눈에 띄는 반응 없음'
