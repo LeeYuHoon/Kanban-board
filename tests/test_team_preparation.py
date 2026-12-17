@@ -44,6 +44,13 @@ class PreparationTests(unittest.TestCase):
         brief['tools']=[dict(need,role_ids=[])]
         self.assertEqual(parse(json.dumps(brief),ASSIGNMENTS)['tools'][0]['role_ids'],[])
 
+    def test_long_lists_of_notes_are_cut_instead_of_stopping_the_task(self):
+        # A real brief once listed 17 pieces of evidence and stopped the task.
+        brief=dict(BRIEF,evidence=['home.html line %d'%n for n in range(17)],excluded=['role %d'%n for n in range(20)])
+        result=parse(json.dumps(brief),ASSIGNMENTS)
+        self.assertEqual((len(result['evidence']),result['evidence'][-1],len(result['excluded'])),(16,'home.html line 15',16))
+        with self.assertRaises(ValueError):parse(json.dumps(dict(BRIEF,evidence='app.py')),ASSIGNMENTS)
+
     def test_invalid_briefs_do_not_reach_design(self):
         cases=[]
         item=copy.deepcopy(BRIEF);item['roles'][0]['depends_on']=['qa'];cases.append(item)
