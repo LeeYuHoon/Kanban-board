@@ -40,12 +40,15 @@ def capture(workspace, exclude=()):
     return {'digest':digest,'files':records}
 
 
+TEST_SETTINGS = ('pytest.ini','tox.ini','pyproject.toml','package.json','Makefile','Cargo.toml','go.mod')
+
+
 def protected_tests(snapshot):
     def protected(name):
         p=Path(name)
         return (any(x in ('tests','test','__tests__') for x in p.parts) or
                 p.name.startswith('test_') or '.test.' in p.name or '.spec.' in p.name or
-                p.name in ('pytest.ini','tox.ini','pyproject.toml','package.json','Makefile','Cargo.toml','go.mod'))
+                p.name in TEST_SETTINGS)
     return {k:v for k,v in snapshot['files'].items() if protected(k)}
 
 

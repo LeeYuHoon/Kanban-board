@@ -13,7 +13,7 @@ import uuid
 from . import browser_check, collaboration as c, executions as runs
 from .git_setup import UNTOUCHED
 from .store import now
-from .workspace_artifacts import capture, protected_tests, protected_rules, answers, patch_bytes, settled
+from .workspace_artifacts import TEST_SETTINGS, capture, protected_tests, protected_rules, answers, patch_bytes, settled
 from .validation_worker import arguments
 
 STAGES=('preparation','plan','code','validate','browser','test','review')
@@ -87,6 +87,13 @@ def changed_files(run):
         return [os.fsdecode(part) for part in raw.split(b'\0') if part]
     tracked=names('diff','--no-ext-diff','--no-renames','--name-status','-z',run['base_commit'])
     return list(zip(tracked[::2],tracked[1::2]))+[('A',name) for name in names('ls-files','-z','--others','--exclude-standard')]
+
+
+# The guard below stops the flow on any of these, so the stages that choose or change files must hear about it first.
+TEST_FILES_TEXT=('기존 테스트 보호: 이 작업을 시작할 때 이미 있던 테스트 파일(tests·test·__tests__ 폴더 안의 모든 파일, test_*, *.test.*, *.spec.*)과 검증 설정('+', '.join(TEST_SETTINGS)+')은 '
+                 '수정하거나 지우지 마세요. 테스트를 덧붙이는 것도 수정이며, 한 글자라도 바뀌면 프로그램이 작업을 멈춥니다. 새 테스트는 새 파일에 작성하세요. '
+                 '작업 준비 기록이나 설계 기록에 기존 테스트 파일을 고친다고 적혀 있어도 이 규칙이 우선합니다. '
+                 '목표를 이루려면 기존 파일을 꼭 바꿔야 할 때는 바꾸지 말고, 어떤 파일을 왜 바꿔야 하는지 답에 적으세요.\n')
 
 
 def facts_text(store,state):
@@ -244,6 +251,7 @@ class Engine:
         if state.get('answers') and state['stage']!='preparation':text+=answers_text(state['answers'])
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
         if state.get('feedback'):text+='직전 검증·검수 결과:\n'+state['feedback'][-12000:]+'\n'
+        if state['stage'] in ('preparation','plan','code'):text+=TEST_FILES_TEXT  # last, so it also corrects an approved plan
         return text
 
     def _launch(self,state):
@@ -349,8 +357,12 @@ class Engine:
                     state['plan_versions'].append({'revision':state['plan_revision'],'text':state['plan'],'source':'ai','created_at':now()})
                     self._save(state);return
             elif state['stage']=='code':
-                if any(snapshot['files'].get(k)!=v for k,v in state['baseline'].items()):
-                    state.update(status='paused',error='기존 테스트·검증 설정이 변경되었습니다. 직접 확인이 필요합니다.');self._save(state);return
+                touched=sorted(k for k,v in state['baseline'].items() if snapshot['files'].get(k)!=v)
+                if touched:
+                    names=', '.join(touched[:10])+(' 외 %d개'%(len(touched)-10) if len(touched)>10 else '')
+                    state['feedback']='기존 테스트·검증 설정이 변경되어 멈췄습니다: '+names+'\n이 파일들을 작업 시작 시점의 내용으로 되돌리고, 추가한 테스트가 있으면 새 파일로 옮기세요.'
+                    remember(state,'프로그램',state['feedback'])
+                    state.update(status='paused',error='기존 테스트·검증 설정이 변경되었습니다: '+names+'. 작업본을 확인하세요. 재개하면 이 파일을 되돌리고 새 테스트는 새 파일로 옮기도록 AI에게 전달합니다.');self._save(state);return
                 if 'rule_baseline' in state and protected_rules(snapshot,[dict(path=k) for k in state['rule_baseline']])!={k:v for k,v in state['rule_baseline'].items() if v is not None}:
                     state.update(status='paused',error='프로젝트 규칙 파일이 변경되었습니다. 규칙은 작업 중에 바꿀 수 없습니다. 작업본을 직접 확인하세요.');self._save(state);return
                 state['verified_digest']=snapshot['digest']
