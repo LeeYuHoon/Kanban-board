@@ -79,6 +79,13 @@ await step('버튼을 눌러 본 결과가 목록으로 보임',async()=>{
  assert.match(await clicks.locator('li').textContent(),/제목 복사복사한 내용 1줄, 5자: “복사 화면”/);
  if(shots)await page.screenshot({path:path.join(out,'clicks.png'),fullPage:true});
 });
+await step('키보드로 지나간 순서와 초점 표시, 움직임 줄이기 결과가 보임',async()=>{
+ const keys=page.locator('.browser-keys');assert.equal(await keys.count(),1);
+ assert.match(await keys.locator('summary').textContent(),/Tab 1곳 · 초점 모두 보임/);await keys.locator('summary').click();
+ assert.match(await keys.textContent(),/제목 복사 Enter복사한 내용 1줄, 5자/);
+ assert.match(await page.locator('.browser-page').first().textContent(),/움직임 줄이기: 처음부터 움직이는 요소가 없습니다/);
+ if(shots)await page.screenshot({path:path.join(out,'keys.png'),fullPage:true});
+});
 await step('390px에서 가로로 넘치지 않음',async()=>{
  await page.setViewportSize({width:390,height:844});await page.waitForTimeout(300);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));

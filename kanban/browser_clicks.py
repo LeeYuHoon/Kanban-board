@@ -40,11 +40,11 @@ COMMON = r'''
 const seen=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&e.getBoundingClientRect().width>1&&e.getBoundingClientRect().height>1;
 const toggles=e=>e.tagName==='INPUT'&&/^(checkbox|radio)$/.test(e.type);
 const text=e=>(e.getAttribute('aria-label')||(toggles(e)?e.labels?.[0]?.innerText:e.tagName==='SELECT'?e.labels?.[0]?.innerText:e.tagName==='INPUT'?e.value:e.innerText)||e.title||e.name||e.id||e.tagName.toLowerCase()).trim().replace(/\s+/g,' ').slice(0,80);
+const path=e=>{const parts=[];for(;e&&e.nodeType===1&&e!==document.documentElement;e=e.parentElement){let n=1;for(let s=e;(s=s.previousElementSibling);)if(s.tagName===e.tagName)n++;parts.unshift(CSS.escape(e.tagName.toLowerCase())+':nth-of-type('+n+')');}return 'html>'+parts.join('>');};
 '''
 
 CONTROLS = '(()=>{' + COMMON + r'''
 const pick='button,summary,select,label,input[type=button],input[type=submit],input[type=reset],input[type=checkbox],input[type=radio],a[href^="#"],a:not([href])[onclick],[role=button],[role=tab],[role=menuitem],[role=switch],[role=checkbox],[role=radio],[onclick]';
-const path=e=>{const parts=[];for(;e&&e.nodeType===1&&e!==document.documentElement;e=e.parentElement){let n=1;for(let s=e;(s=s.previousElementSibling);)if(s.tagName===e.tagName)n++;parts.unshift(CSS.escape(e.tagName.toLowerCase())+':nth-of-type('+n+')');}return 'html>'+parts.join('>');};
 const found=[];
 for(const e of document.querySelectorAll(pick)){
 if(found.length>=400)break;
@@ -91,7 +91,7 @@ def copied(text):
 
 
 class Page:
-    def __init__(self, browser, origin, path):
+    def __init__(self, browser, origin, path, prepare='', media=None):
         self.browser, self.origin, self.path = browser, origin, path
         self.tab = browser.call('Target.createTarget', url='about:blank')['targetId']
         self.session = browser.call('Target.attachToTarget', targetId=self.tab, flatten=True)['sessionId']
@@ -100,7 +100,9 @@ class Page:
         name, width, height, mobile = b.VIEWPORTS[0]
         self.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=mobile)
         self.call('Emulation.setFocusEmulationEnabled', enabled=True)
-        self.call('Page.addScriptToEvaluateOnNewDocument', source=PREPARE)
+        self.call('Page.addScriptToEvaluateOnNewDocument', source=PREPARE + ';' + prepare)
+        if media:
+            self.call('Emulation.setEmulatedMedia', features=[dict(name='prefers-reduced-motion', value=media)])
         browser.call('Browser.setDownloadBehavior', behavior='deny', eventsEnabled=True)
         self.load()
         first = self.happened()

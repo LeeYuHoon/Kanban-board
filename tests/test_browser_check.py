@@ -64,9 +64,12 @@ class BrowserTests(unittest.TestCase):
             path.write_text(text)
         return folder
 
-    def check(self, folder, settings=AUTO):
+    def check(self, folder, settings=AUTO, keys=False):
         self.out = self.root / ('out-' + uuid.uuid4().hex[:6])
-        return b.check(folder, None, b.config(settings), self.out)
+        if keys:
+            return b.check(folder, None, b.config(settings), self.out)
+        with patch.object(b, 'keys'):   # several seconds a page; the keyboard tests and the flow tests run it
+            return b.check(folder, None, b.config(settings), self.out)
 
     def test_a_good_page_passes_with_captures_at_both_sizes(self):
         folder = self.site(index_html=HEAD % '정상' + '<h1>안녕하세요</h1><script>setTimeout(()=>document.body.append("늦게 추가"),300)</script>', sub__page_html=HEAD % '둘' + '<p>둘째</p>')
@@ -195,6 +198,59 @@ class BrowserTests(unittest.TestCase):
         notes = '\n'.join(page['notes'])
         for text in ('“불러오기” 버튼 누른 뒤 오류 (이 검사에는 서버가 없어', '“목록” 버튼 누른 뒤 안쪽 스크롤 영역 div#box', '“넓히기” 버튼 누른 뒤 가로로', '“외부” 버튼 누르면 외부 주소를 사용합니다'):
             self.assertIn(text, notes)
+
+    def keyboard(self, body, head=''):
+        """The desktop page of a one-page site."""
+        report = self.check(self.site(index_html=HEAD % '키보드' + head + body), keys=True)
+        return report['pages'][0], b.describe(report)
+
+    def test_keyboard_use_is_recorded_like_presses(self):
+        page, text = self.keyboard('''<button id="a" onclick="out.textContent='저장했습니다'">저장</button><input type="date" aria-label="날짜">
+<fieldset><label><input type="radio" name="v" checked onchange="show(0)">친구</label><label><input type="radio" name="v" onchange="show(1)">주인</label></fieldset>
+<label><input type="checkbox">동의</label><button onclick="d.showModal()">열기</button><p id="out"></p><p id="owner" hidden>모인 금액</p>
+<dialog id="d"><button onclick="d.close()">닫기</button></dialog><script>const out=document.querySelector('#out'),d=document.querySelector('#d');function show(n){document.querySelector('#owner').hidden=!n;}</script>''',
+                                   '<style>@keyframes in{from{opacity:0}}@media (prefers-reduced-motion:no-preference){button{animation:in .3s}}</style>')
+        keys = page['keyboard']
+        self.assertEqual([stop['label'] for stop in keys['stops']], ['저장', '날짜', '친구', '동의', '열기'], 'the parts of a date field are one stop')
+        self.assertEqual((keys['back'], keys['more'], [stop['focus'] for stop in keys['stops']]), (True, False, [True] * 5), text)
+        done = {(item['label'], item['key']): item['result'] for item in keys['actions']}
+        self.assertIn('저장했습니다', done['저장', 'Enter'])
+        self.assertIn('초점 이동: “주인” 선택 칸 · 새로 보임: “모인 금액”', done['친구', '오른쪽 방향키'])
+        self.assertIn('초점 이동: “친구” 선택 칸', done['친구', '왼쪽 방향키'])
+        self.assertEqual(done['동의', 'Space'], '켜짐')
+        self.assertIn('대화상자 열림, 초점 안으로 이동, Esc로 닫힘, 초점 되돌아옴', done['열기', 'Enter'])
+        self.assertEqual((page['motion']['reduced'], page['motion']['same'], page['motion']['normal'] > 0), (0, True, True))
+        self.assertFalse([note for note in page['notes'] if '키보드' in note or '움직임' in note], page['notes'])
+        self.assertIn('Shift+Tab은 같은 순서를 거꾸로 지나갔습니다. 초점 표시가 보인 곳 5곳.', text)
+
+    def test_what_a_keyboard_user_cannot_do_is_noted(self):
+        page, text = self.keyboard('''<header style="position:fixed;top:0;left:0;right:0;height:90px;background:#fff;z-index:2">머리글</header>
+<button style="position:absolute;top:20px">가려진 버튼</button><main style="margin-top:120px"><button class="plain">표시 없음</button>
+<div onclick="o.textContent='눌림'">마우스 전용</div><div role="button" tabindex="0" onclick="o.textContent+='반응'">가짜 버튼</div><input class="plain" aria-label="이름"><p id="o"></p></main>''', '<style>.plain:focus{outline:none}</style>')
+        notes = '\n'.join(page['notes'])
+        self.assertIn('초점이 가도 모양이 바뀌지 않는 요소 2개: “표시 없음” 버튼, “이름” 입력란', notes)
+        self.assertIn('Tab으로 갈 수 없는 조작 요소 1개: “마우스 전용”', notes)
+        self.assertIn('마우스로는 동작하지만 Enter·Space에 반응이 없는 요소: “가짜 버튼” 버튼', notes)
+        self.assertIn('초점이 갔을 때 보이지 않는 요소: “가려진 버튼” 버튼 (header에 가려짐)', notes)
+        self.assertFalse(page['problems'], 'the reviewers decide whether the goal needs this')
+
+    def test_tab_trap_and_errors_after_a_key(self):
+        page, _ = self.keyboard('<button>앞</button><textarea aria-label="편집기" onkeydown="if(event.key===\'Tab\')event.preventDefault()"></textarea><button>뒤</button>')
+        self.assertIn('Tab을 눌러도 “편집기” 입력란에서 벗어나지 못합니다.', '\n'.join(page['notes']))
+        self.assertTrue(page['keyboard']['more'])
+        page, _ = self.keyboard('<button onkeydown="if(event.key===\'Enter\')missing()">깨짐</button>')
+        self.assertIn('키보드: “깨짐” 버튼에서 Enter 누른 뒤 처리되지 않은 스크립트 오류', '\n'.join(page['problems']))
+        page, _ = self.keyboard('<button onkeydown="if(event.key===\'Enter\')for(;;);">멈춤</button>')
+        self.assertIn('응답하지 않습니다', '\n'.join(page['problems']))
+
+    def test_reduced_motion_is_compared_with_the_normal_setting(self):
+        spin = '<style>@keyframes s{to{transform:rotate(1turn)}}#x{width:40px;height:40px;background:red;animation:s 2s infinite linear}%s</style><div id="x"></div><p>글</p>'
+        page, text = self.keyboard(spin % '')
+        self.assertIn('움직임 줄이기 설정에서도 움직이는 요소 1개: div#x s', '\n'.join(page['notes']))
+        page, text = self.keyboard(spin % '@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;animation-iteration-count:1!important}}')
+        self.assertEqual((page['motion']['normal'], page['motion']['reduced']), (1, 0), text)
+        page, text = self.keyboard('<style>p{opacity:0}@keyframes v{to{opacity:1}}@media (prefers-reduced-motion:no-preference){p{animation:v .2s forwards}}</style><h1>제목</h1><p>사라진 본문</p>')
+        self.assertIn('움직임 줄이기 설정에서 보이지 않는 글자가 있습니다', '\n'.join(page['notes']))
 
     def test_presses_are_bounded_and_can_be_turned_off(self):
         many = ''.join('<p><button onclick="this.after(1)">행 %d</button></p>' % i for i in range(30)) + '<a href="#x" onclick="this.after(2)">다른 종류</a>'
