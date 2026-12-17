@@ -108,10 +108,11 @@ def notes(state):
     return [n for n in state.get('notes') or [] if n['digest']==state.get('verified_digest')]
 
 
-def keep_notes(state,stage,findings):
+def keep_notes(state,stage,findings,accepted=False):
     key=lambda f:(f['file'].split(':')[0].strip(),f['title'].strip())
     kept=notes(state);known={key(n) for n in kept}
-    kept+=[dict({k:f[k] for k in ('title','file','severity','evidence','reproduction')},stage=stage,digest=state['verified_digest']) for f in findings if key(f) not in known]
+    if accepted:kept=[n for n in kept if key(n) not in {key(f) for f in findings}];known={key(n) for n in kept}
+    kept+=[dict({k:f[k] for k in ('title','file','severity','evidence','reproduction')},stage=stage,digest=state['verified_digest'],**({'accepted':True} if accepted else {})) for f in findings if key(f) not in known]
     state['notes']=kept[:60]
 
 
@@ -119,7 +120,8 @@ def notes_text(state):
     kept=notes(state)
     if not kept:return ''
     return ('이미 사용자에게 보여 주기로 기록한 지적 (같은 내용을 다시 보고하지 마세요. 심각도가 잘못됐다고 판단할 때만 근거와 함께 올바른 심각도로 보고하세요):\n'
-            +''.join('- ['+n['severity']+'] '+n['title']+' ('+n['file']+')\n' for n in kept[:20]))
+            +''.join('- ['+n['severity']+(' · 사용자가 그대로 두기로 결정' if n.get('accepted') else '')+'] '+n['title']+' ('+n['file']+')\n' for n in kept[:20])
+            +('사용자가 그대로 두기로 결정한 지적은 심각도와 관계없이 fail의 이유로 삼지 마세요. 그 밖의 새로운 결함은 평소처럼 판정하세요.\n' if any(n.get('accepted') for n in kept) else ''))
 
 
 def stop(engine,state):
@@ -185,7 +187,7 @@ def tick(engine,state):
         group.update(round=1,peer_results=prior[:24000],members=[dict(assignment=m['assignment'],run_id=uuid.uuid4().hex,status='pending') for m in group['members']])
         state.update(status='running',error='의견이 달라 쟁점을 한 번 교차 검토합니다.');engine._save(state);return
     if result['disagreement']:
-        state['feedback']=json.dumps(result,ensure_ascii=False)[-12000:]
+        state['feedback']=json.dumps(result,ensure_ascii=False)[-12000:];engine.hold_rejection(state,result)
         state.update(status='paused',restart_code=True,error='교차 검토 후에도 의견이 다릅니다. 지적 근거를 확인한 뒤 수정 단계로 재개하세요.');engine._save(state);return
     if result['verdict']=='fail':
         state.setdefault('review_history',[]).append(group);state['parallel_group']=None

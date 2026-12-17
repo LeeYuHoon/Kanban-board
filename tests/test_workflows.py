@@ -537,6 +537,65 @@ class FlowHardeningTests(unittest.TestCase):
         with self.assertRaises(c.Conflict):self.engine.confirm(flow['id'],data)
         self.assertIn('unverified_pending',w.detail(self.store,flow['id']))
 
+    def rejected_flow(self,stage,**extra):
+        """The first answer of `stage` finds a medium defect and no retry is left; every later answer is the fixture's."""
+        task,flow,_=self.flow();real=w.answers;used=[]
+        verdict=dict(verdict='fail',summary='AI가 본 문제',findings=[dict(title='이메일 처리',file='app.py:1',severity='medium',evidence='근거',reproduction='재현')],unverified=[]);verdict.update(extra)
+        def answer(store,identifier,*args,**kwargs):
+            if not used and r.detail(self.store,identifier)['role']==stage:used.append(1);return json.dumps(verdict)
+            return real(store,identifier,*args,**kwargs)
+        with patch.object(w,'answers',side_effect=answer):return task,self.complete_flow(flow)
+
+    def test_user_can_leave_the_remaining_findings_and_the_review_still_runs(self):
+        from kanban import evaluations,task_report
+        from kanban.execution_router import Router
+        task,flow=self.rejected_flow('test');pending=flow['rejected_pending']
+        self.assertEqual((flow['status'],flow['stage'],flow['restart_code']),('paused','test',True))
+        for bad in ({},dict(pending=pending['id'],extra=1)):
+            with self.assertRaises(ValueError):self.engine.accept(flow['id'],bad)
+        with self.assertRaises(c.Conflict):self.engine.accept(flow['id'],dict(pending='0'*32))
+        self.engine._save(dict(flow,max_runs=len(flow['attempts'])))
+        with self.assertRaises(ValueError):self.engine.accept(flow['id'],dict(pending=pending['id']))
+        self.engine._save(dict(flow,max_seconds=0))
+        with self.assertRaises(ValueError):self.engine.accept(flow['id'],dict(pending=pending['id']))
+        self.engine._save(flow)
+        state=Router(self.store,self.manager,None,self.engine).action(flow['id'],dict(action='accept',pending=pending['id']))
+        self.assertEqual((state['status'],state['stage']),('running','review'));self.assertNotIn('restart_code',state);self.assertNotIn('rejected_pending',state)
+        context=self.engine._context(state);self.assertIn('[medium · 사용자가 그대로 두기로 결정] 이메일 처리 (app.py:1)',context);self.assertIn('fail의 이유로 삼지 마세요',context);self.assertIn('그대로 두기로 결정: 이메일 처리',context)
+        with self.assertRaises(c.Conflict):self.engine.accept(flow['id'],dict(pending=pending['id']))
+        done=self.complete_flow(state);self.assertEqual(done['status'],'awaiting_approval',done)
+        self.assertEqual([a['stage'] for a in done['attempts']],['plan','code','validate','test','review'])
+        self.assertTrue(w.accepted(done),'a tool comparison must not count this as passed by the AI alone')
+        self.assertIn('[중간 · 사용자가 결정] 이메일 처리',task_report.build(self.store,task['id'])['markdown'])
+        self.assertEqual(self.engine.apply(flow['id'],{'digest':done['verified_digest']})['status'],'applied')
+
+    def test_accepted_review_waits_for_approval_and_items_never_checked_are_still_asked(self):
+        from kanban import task_report
+        task,flow=self.rejected_flow('review')
+        with self.assertRaises(ValueError):self.engine.apply(flow['id'],{'digest':flow['verified_digest']})
+        state=self.engine.accept(flow['id'],dict(pending=flow['rejected_pending']['id']))
+        self.assertEqual((state['status'],state['review']['approved'],state['review']['verdict'],state['review']['accepted_by_user']),('awaiting_approval',True,'fail',True))
+        self.assertIn('사용자가 남은 지적을 그대로 두기로 결정',task_report.build(self.store,task['id'])['markdown'])
+        self.engine.pause(flow['id'],cancel=True)
+        task,flow=self.rejected_flow('review',findings=[],unverified=[dict(item='휴대폰 표시')])
+        state=self.engine.accept(flow['id'],dict(pending=flow['rejected_pending']['id']))
+        self.assertEqual((state['status'],state['notes'][0]['title']),('paused','AI가 본 문제'));self.assertNotIn('결함은 찾지 못했',state['error'])
+        state=self.engine.confirm(flow['id'],dict(pending=state['unverified_pending']['id'],items=[dict(result='ok',note='')]))
+        self.assertEqual((state['status'],state['review']['accepted_by_user']),('awaiting_approval',True))
+
+    def test_failed_command_or_changed_code_cannot_be_accepted(self):
+        task,flow=self.rejected_flow('test');data=dict(pending=flow['rejected_pending']['id'])
+        self.engine._save(dict(flow,validation_result=dict(flow['validation_result'],result='fail')))
+        with self.assertRaises(c.Conflict):self.engine.accept(flow['id'],data)
+        self.engine._save(flow)
+        workspace=Path(r.detail(self.store,flow['parent'])['workspace']);(workspace/'app.py').write_text('ANSWER=43\n')
+        with self.assertRaises(c.Conflict):self.engine.accept(flow['id'],data)
+        state=self.engine.resume(flow['id'],{});self.assertEqual(state['stage'],'code');self.assertNotIn('rejected_pending',state)
+        self.engine.pause(flow['id'],cancel=True)
+        task,flow,request=self.flow();self.engine.pause(flow['id'],cancel=True)
+        flow=self.complete_flow(self.engine.create(task['id'],dict(request,id=uuid.uuid4().hex,validation=['python3','-c','raise SystemExit(1)'])))
+        self.assertEqual((flow['status'],flow['stage']),('paused','validate'));self.assertNotIn('rejected_pending',flow)
+
     def test_resume_asks_the_ai_to_judge_the_same_stage_again(self):
         task,flow=self.unverified_flow('test');state=self.engine.resume(flow['id'],{})
         self.assertEqual((state['stage'],state['status']),('test','running'));self.assertNotIn('unverified_pending',state)

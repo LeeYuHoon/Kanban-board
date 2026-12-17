@@ -108,6 +108,8 @@ def waiting(store):
                 title, body = 'AI가 질문했습니다', '답변하면 설계를 시작합니다.'
             elif status == 'paused' and flow.get('unverified_pending'):
                 title, body = '직접 확인할 항목이 있습니다', 'AI가 확인하지 못한 항목 %d개의 결과를 알려 주세요.' % len(flow['unverified_pending']['result']['unverified'])
+            elif status == 'paused' and flow.get('rejected_pending'):
+                title, body = 'AI 지적이 남았습니다', '지적 %d건을 보고 고칠지, 이대로 진행할지 골라 주세요.' % max(1, len(flow['rejected_pending']['result']['findings']))
             elif flow.get('error'):
                 body = flow['error']
             add('flow:%s:%s:%s:%d' % (flow['id'], status, flow.get('stage'), len(flow.get('attempts', []))), tasks[task_id], title, body,
