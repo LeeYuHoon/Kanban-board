@@ -6,7 +6,7 @@ check serves. The internet, other local ports, the user's files and the user's C
 reach, whatever the page under test tries to do.
 
 Only what is certainly broken fails the check: the page does not load, an uncaught script error (also after
-pressing a control, see browser_clicks), or an empty screen. Everything else is written down for the test and review AI to judge.
+pressing a control or a key, see browser_clicks and browser_keys), or an empty screen. Everything else is written down for the test and review AI to judge.
 """
 import base64
 import functools
@@ -37,6 +37,7 @@ MAX_PAGES = 5
 MAX_NOTES = 12
 MAX_COPY = 300 * 1024 * 1024
 CLICK_SECONDS = 120   # for pressing controls on all pages together
+KEY_SECONDS = 90      # for using all pages with the keyboard together
 SHOT = re.compile(r'[0-9]-(desktop|mobile|click-[0-9])\.jpg')
 
 
@@ -140,6 +141,8 @@ def describe(report):
                                           ' 누르지 않은 것 %d개.' % page['clicks_left'] if page.get('clicks_left') else ''))
             lines += ['    %d. %s%s → %s%s' % (number, '(새로 연 화면) ' if click['fresh'] else '', clip(click['label'], 80), click['result'], ' · 캡처: ' + click['screenshot'] if click.get('screenshot') else '')
                       for number, click in enumerate(page['clicks'], 1)]
+        from . import browser_keys
+        lines += browser_keys.describe(page)
     if report.get('server_output'):
         lines += ['서버 출력:', report['server_output'][-2000:]]
     return '\n'.join(lines) + '\n'
@@ -156,6 +159,10 @@ def context(store, state):
     text += '이 결과로 확인된 항목(화면 표시, 모바일 폭, 스크립트 오류)은 확인하지 못한 항목으로 보고하지 마세요. '
     if any(page.get('measured') for page in report['pages']):
         text += '가로 폭은 페이지를 연 직후 브라우저가 잰 값이니 가로 넘침은 이 숫자로 판단하고, 사용자에게 다시 재 달라고 하지 마세요. '
+    if any(page.get('motion') for page in report['pages']):
+        text += '움직임 줄이기 결과는 그 설정으로 페이지를 다시 열어 잰 것입니다. 스크립트가 직접 그리는 움직임과 조작한 뒤의 움직임은 재지 않았습니다. '
+    if any((page.get('keyboard') or {}).get('stops') for page in report['pages']):
+        text += '키보드 결과는 데스크톱 크기에서 실제 키 입력으로 확인한 것입니다. 초점 표시는 초점이 있을 때와 없을 때의 화면을 비교했습니다. 적힌 키보드 동작과 초점 표시는 확인하지 못한 항목으로 보고하지 말고, 목표와 맞는지 판단하세요. '
     if any(page.get('clicks') for page in report['pages']):
         return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
                        '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. 글자 입력, 끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
@@ -564,6 +571,37 @@ def press(browser, port, report, paths, out, own_server):
         page['notes'] += found['notes']
 
 
+def keys(browser, port, report, paths, own_server, operate):
+    """Reduced motion on every page that opened, and the keyboard unless pressing controls is turned off."""
+    from . import browser_keys
+    origin, deadline = 'http://127.0.0.1:%d' % port, time.monotonic() + KEY_SECONDS
+    for path in paths:
+        page = next(page for page in report['pages'] if page['path'] == path and page['viewport'] == 'desktop')
+        if page['problems']:
+            continue
+        for what, run in (('움직임', lambda: browser_keys.motion(browser, origin, path)),
+                          ('키보드', lambda: browser_keys.explore(browser, origin, path, own_server, page.get('clicks', []), min(deadline - time.monotonic(), browser_keys.SECONDS)))):
+            if what == '키보드' and not operate:
+                continue
+            if deadline - time.monotonic() < 10:
+                page['notes'].append('시간 제한으로 이 화면의 %s 확인은 하지 않았습니다.' % what)
+                continue
+            try:
+                found = run()
+            except (TimeoutError, ValueError) as exc:
+                if isinstance(exc, Environment):
+                    raise
+                page['notes'].append('%s 확인을 마치지 못했습니다: %s' % (what, clip(str(exc), 200)))
+                continue
+            if what == '움직임':
+                page['motion'], notes = found
+                page['notes'] += notes
+            else:
+                page['problems'] += found.pop('problems')
+                page['notes'] += found.pop('notes')
+                page['keyboard'] = found
+
+
 def check(workspace, base, settings, out):
     """Run the whole check and save report.json with the captures in `out`."""
     if not chrome():
@@ -593,6 +631,7 @@ def check(workspace, base, settings, out):
                         report['pages'].append(inspect(browser, 'http://127.0.0.1:%d' % server.port, path, viewport, out / ('%d-%s.jpg' % (index, viewport[0]))))
                 if settings.get('clicks', True):
                     press(browser, server.port, report, paths, out, bool(settings['command']))
+                keys(browser, server.port, report, paths, bool(settings['command']), settings.get('clicks', True))
             report['server_output'] = server.output()
         finally:
             if browser:
