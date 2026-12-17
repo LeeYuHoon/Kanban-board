@@ -39,7 +39,8 @@ new MutationObserver(list=>{c.changes+=list.length;}).observe(document,{subtree:
 COMMON = r'''
 const seen=e=>e.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&e.getBoundingClientRect().width>1&&e.getBoundingClientRect().height>1;
 const toggles=e=>e.tagName==='INPUT'&&/^(checkbox|radio)$/.test(e.type);
-const text=e=>(e.getAttribute('aria-label')||(toggles(e)?e.labels?.[0]?.innerText:e.tagName==='SELECT'?e.labels?.[0]?.innerText:e.tagName==='INPUT'?e.value:e.innerText)||e.title||e.name||e.id||e.tagName.toLowerCase()).trim().replace(/\s+/g,' ').slice(0,80);
+const named=e=>toggles(e)||/^(SELECT|TEXTAREA)$/.test(e.tagName)||(e.tagName==='INPUT'&&!/^(button|submit|reset|image)$/.test(e.type));
+const text=e=>(e.getAttribute('aria-label')||(named(e)?e.labels?.[0]?.innerText||e.placeholder:e.tagName==='INPUT'?e.value:e.innerText)||e.title||e.name||e.id||e.tagName.toLowerCase()).trim().replace(/\s+/g,' ').slice(0,80);
 const path=e=>{const parts=[];for(;e&&e.nodeType===1&&e!==document.documentElement;e=e.parentElement){let n=1;for(let s=e;(s=s.previousElementSibling);)if(s.tagName===e.tagName)n++;parts.unshift(CSS.escape(e.tagName.toLowerCase())+':nth-of-type('+n+')');}return 'html>'+parts.join('>');};
 '''
 
@@ -192,10 +193,10 @@ class Page:
                 found['moved'] = params['frame'].get('url', '')
         return found
 
-    def capture(self, target):
+    def capture(self, target, width=b.VIEWPORTS[0][1]):
         height = min(4000, max(b.VIEWPORTS[0][2], self.run('document.documentElement.scrollHeight') or 0))
         data = self.call('Page.captureScreenshot', seconds=20, format='jpeg', quality=75, captureBeyondViewport=True,
-                         clip=dict(x=0, y=0, width=b.VIEWPORTS[0][1], height=height, scale=1))['data']
+                         clip=dict(x=0, y=0, width=width, height=height, scale=1))['data']
         target.write_bytes(base64.b64decode(data))
         return target.name
 

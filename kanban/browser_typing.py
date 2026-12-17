@@ -1,0 +1,467 @@
+"""Type into the forms of a page in the check's own Chrome, send them, and record what the page answered.
+
+Runs after the keyboard check (browser_keys) on the same sandboxed Chrome. Values are made up from the page's own
+hints. After one ordinary entry, each field gets values that forms often mishandle, such as the numbers just inside
+and outside a limit that the page itself mentions, and finally long text with a tag in it at both sizes.
+
+The check cannot know what a form should accept: it writes down what was accepted and what was refused. A script
+error or a freeze is a problem, as after a press.
+"""
+import datetime
+import json
+import re
+import time
+
+from . import browser_check as b
+from .browser_clicks import COMMON, CONTROLS, Page, outcome, quoted
+from .browser_keys import strike
+
+MAX_FORMS = 3        # on one page
+MAX_FIELDS = 12      # in one form
+MAX_PROBES = 30      # unusual values on one page
+SECONDS = 75         # for one page
+TAG = '<b>kanban</b>'
+LONG = '가나다라마바사아자차카타파하' * 4
+EXAMPLE = re.compile(r'^(?:예시?\s*[:)]|e\.?g\.?[:,]?|ex[:.)])\s*', re.I)
+COUNTED = re.compile(r'금액|가격|수량|개수|나이|인원|숫자|amount|price|quantity|count|\bage\b', re.I)
+UNITS = {'억': 10 ** 8, '천만': 10 ** 7, '백만': 10 ** 6, '만': 10 ** 4, '천': 1000, '': 1}
+
+FIELDS = '(()=>{' + COMMON + r'''
+const no=/취소|닫기|삭제|지우기|초기화|이전|cancel|close|delete|remove|reset|clear|back/i,go=/추가|만들|등록|저장|보내|확인|제출|검색|로그인|가입|계산|다음|완료|신청|적용|시작|변환|add|create|save|send|submit|search|sign|log ?in|next|done|^ok$|^go$|apply|start|calc|convert/i;
+const sender=e=>{if(e.form){const own=[...e.form.elements].filter(b=>/^(submit|image)$/.test(b.type)&&seen(b));if(own.length)return own[0];}
+for(let p=e.parentElement;p;p=p.parentElement){const near=[...p.querySelectorAll('button,input[type=button],[role=button]')].filter(b=>seen(b)&&b.type!=='reset'&&(!b.form||b.form===e.form)&&e.compareDocumentPosition(b)&4&&go.test(text(b))&&!no.test(text(b)));if(near.length)return near[0];if(p===e.form)break;}return null;};
+const found=[],groups=new Set();
+for(const e of document.querySelectorAll('input,textarea,select')){
+const type=e.tagName==='INPUT'?e.type:e.tagName.toLowerCase();
+if(/^(hidden|submit|button|reset|image|file|range|color|week)$/.test(type)||e.disabled||e.readOnly||e.closest('[inert],fieldset:disabled'))continue;
+const drawn=toggles(e)?seen(e)||[...(e.labels||[])].some(seen):seen(e);if(!drawn)continue;
+if(type==='checkbox'&&!e.required)continue;
+if(type==='radio'){if(groups.has(e.name)||document.querySelector('input[type=radio]:checked[name="'+CSS.escape(e.name)+'"]'))continue;groups.add(e.name);}
+const b=sender(e);
+found.push({key:path(e),label:text(e),type,mode:e.inputMode||'',hint:e.placeholder||'',min:e.min||'',max:e.max||'',least:e.minLength>0?e.minLength:0,most:e.maxLength>0?e.maxLength:0,
+required:e.required||e.getAttribute('aria-required')==='true',size:parseFloat(getComputedStyle(e).fontSize),form:e.form?path(e.form):b?path(b):'',send:b?path(b):null,sendLabel:b?text(b):''});
+}
+return found;})()'''
+
+# Ready to type: focused, with what was there selected.
+READY = r'''(key=>{const e=document.querySelector(key);if(!e||!e.checkVisibility()||e.disabled)return null;e.scrollIntoView({block:'center',behavior:'instant'});e.focus();e.select?.();return e.value.length;})(%s)'''
+# Dates, lists and boxes: the native setter, so frameworks that watch the property notice it too.
+SET = r'''((key,value)=>{const e=document.querySelector(key);if(!e)return null;e.focus();
+if(/^(checkbox|radio)$/.test(e.type)){if(!e.checked)e.click();return 'on';}
+if(e.tagName==='SELECT'&&value===null){const o=[...e.options].find(o=>!o.disabled&&o.value!=='');if(!o)return null;value=o.value;}
+Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,value);for(const n of ['input','change'])e.dispatchEvent(new Event(n,{bubbles:true}));
+return e.tagName==='SELECT'?e.selectedOptions[0]?.text.trim()||e.value:e.value;})(%s,%s)'''
+CARET = r'''(key=>{const e=document.querySelector(key);let at=null;try{at=e.selectionStart;}catch{}return [e.value,at];})(%s)'''
+PLACE = r'''((key,at)=>{const e=document.querySelector(key);try{e.setSelectionRange(at,at);return true;}catch{return false;}})(%s,%d)'''
+# What the page says about each field now. Help text that was there before is told apart by comparing.
+SAID = r'''(keys=>keys.map(key=>{const e=document.querySelector(key);if(!e||!e.checkVisibility())return null;
+const ids=((e.getAttribute('aria-describedby')||'')+' '+(e.getAttribute('aria-errormessage')||'')).split(/\s+/).filter(Boolean);
+return {value:/^(checkbox|radio)$/.test(e.type)?String(e.checked):e.value,invalid:e.getAttribute('aria-invalid')==='true',native:e.validity&&!e.validity.valid&&!e.form?.noValidate?e.validationMessage:'',
+said:ids.map(i=>document.getElementById(i)).filter(n=>n&&n.checkVisibility()).map(n=>n.innerText.trim()).filter(Boolean)};}))(%s)'''
+KEPT = r'''[...Object.keys(localStorage).map(k=>'localStorage '+k),...Object.keys(sessionStorage).map(k=>'sessionStorage '+k),...document.cookie.split(';').map(c=>c.split('=')[0].trim()).filter(Boolean).map(k=>'cookie '+k)]'''
+MADE = "[...document.querySelectorAll('b')].some(e=>e.textContent==='kanban')"
+
+
+class Stuck(Exception):
+    """The page went away or lost a field; start again from a fresh page."""
+
+
+def digits(field):
+    return field['type'] == 'number' or field['type'] in ('text', 'tel') and (field['mode'] in ('numeric', 'decimal') or bool(COUNTED.search(field['label'])))
+
+
+def day(offset):
+    return (datetime.date.today() + datetime.timedelta(offset)).isoformat()
+
+
+def whole(text):
+    try:
+        return int(float(text))
+    except (ValueError, OverflowError):
+        return None
+
+
+def sample(field):
+    """An ordinary value for one field, from the page's own example where it gives one."""
+    kind, hint, label = field['type'], field['hint'].strip(), field['label']
+    if kind == 'date':
+        value = day(7)
+        return field['min'] if field['min'] > value else field['max'] if field['max'] and field['max'] < value else value
+    if kind in ('time', 'month', 'datetime-local'):
+        return dict(time='12:00', month=day(31)[:7]).get(kind, day(7) + 'T12:00')
+    if EXAMPLE.match(hint):
+        value = EXAMPLE.sub('', hint)
+        value = re.sub(r'[^\d.-]', '', value) if digits(field) else value
+    elif digits(field):
+        low, high = whole(field['min']), whole(field['max'])
+        value = re.sub(r'\D', '', hint) or str((low + high) // 2 if low is not None and high is not None else low if low is not None else min(10000, high) if high is not None else 3 if re.search('나이|수량|개수|인원', label) else 10000)
+    elif kind == 'email' or re.search('이메일|e-?mail', label, re.I):
+        value = 'test@example.com'
+    elif kind == 'tel' or re.search('전화|휴대폰|phone', label, re.I):
+        value = '010-0000-0000'
+    elif kind == 'url':
+        value = 'https://example.com/'
+    elif kind == 'password':
+        value = 'Example-1234'
+    else:
+        value = '예시 ' + label[:12]
+    value = value.ljust(field['least'], '0' if digits(field) else '가')
+    return value[:field['most']] if field['most'] else value
+
+
+def numbers(text):
+    """Amounts in a message: “1천 원 이상 1,000만 원 미만” gives 1000 and 10000000."""
+    found = [int(value.replace(',', '')) * UNITS[unit] for value, unit in re.findall(r'(\d[\d,]*)\s*(억|천만|백만|만|천|)', text) if value.replace(',', '')]
+    return list(dict.fromkeys(value for value in found if value < 10 ** 12))[:2]
+
+
+def probes(field, strict):
+    kind = field['type']
+    if kind == 'date':
+        return [day(-1), day(0), day(1)]
+    if digits(field):
+        limits = [value for value in (whole(field['min']), whole(field['max'])) if value is not None]
+        return [str(near) for value in limits for near in (value - 1, value, value + 1)] + (['0', '-1', '1.5'] if kind == 'number' else ['12a3', '0']) + ['99999999999']
+    if kind == 'email':
+        return ['example']
+    if kind in ('text', 'search', 'textarea', 'password') and (field['required'] or not strict and kind != 'textarea'):
+        return ['   ']
+    return []
+
+
+def shown(value):
+    return '공백만' if value and not value.strip() else quoted(value, 40)
+
+
+class Form:
+    """One form on an open page, and how to fill and send it."""
+
+    def __init__(self, page, fields, own_server, result):
+        self.page, self.fields, self.own_server, self.result = page, fields, own_server, result
+        self.keys = [field['key'] for field in fields]
+        self.values = {field['key']: sample(field) for field in fields}
+        self.help = [set(entry['said']) if entry else set() for entry in self.said()]   # there before anything was typed
+
+    def said(self):
+        return self.page.run(SAID % json.dumps(self.keys))
+
+    def put(self, field, value):
+        """Enter one value the way a person would. Returns the value the field then holds."""
+        page, key = self.page, json.dumps(field['key'])
+        if field['type'] in ('select', 'checkbox', 'radio', 'date', 'time', 'month', 'datetime-local'):
+            held = page.run(SET % (key, json.dumps(None if field['type'] == 'select' else value)))
+            page.browser.drain(.05)
+            return held
+        before = page.run(READY % key)
+        if before is None:
+            raise Stuck
+        if before:
+            strike(page, 'Backspace')
+        self.write(value)
+        page.browser.drain(.05)
+        return page.run(CARET % key)[0]
+
+    def write(self, value):
+        if len(value) > 40:
+            parts = [part for line in value.split('\n') for part in ('\n', line)][1:]
+        else:
+            parts = list(value)
+        for part in parts:
+            if part == '\n':
+                strike(self.page, 'Enter')
+            elif len(part) == 1 and 32 <= ord(part) < 127:
+                self.page.call('Input.dispatchKeyEvent', type='keyDown', key=part, text=part, unmodifiedText=part)
+                self.page.call('Input.dispatchKeyEvent', type='keyUp', key=part)
+            elif part:
+                self.page.call('Input.insertText', text=part)
+
+    def fill(self, values=None):
+        for field in self.fields:
+            self.put(field, (values or self.values).get(field['key'], self.values[field['key']]))
+
+    def fresh(self):
+        self.page.load()
+        self.fill()
+
+    def complain(self, events, where):
+        """What Chrome reported, judged as after a press."""
+        page, result = self.page, self.result
+        page.external = page.external or bool(events['external'])
+        for text in dict.fromkeys(events['errors']):
+            if text in page.known:
+                continue
+            doubtful = page.external or (events['failed'] and not self.own_server)
+            result['notes' if doubtful else 'problems'].append('입력: %s %s: %s' % (where, '오류 (외부 주소 차단이나 서버 없음의 영향일 수 있음)' if doubtful else '처리되지 않은 스크립트 오류', text))
+        if any(kind == 'Document' and status >= 500 for kind, status in events['status']) and self.own_server:
+            result['problems'].append('입력: %s 페이지가 열리지 않습니다: %s' % (where, events['failed'][0]))
+        elif events['failed']:
+            result['notes'].append('입력: %s 실패한 요청: %s' % (where, ', '.join(dict.fromkeys(events['failed'][:3]))))
+        if events['external']:
+            result['notes'].append('입력: %s 외부 주소를 사용합니다 (이 검사에서 차단됨, 결함이 아님): %s' % (where, ', '.join(dict.fromkeys(events['external'][:3]))))
+
+    def send(self, where):
+        """Send the form. `refused` maps a field's key to the page's words about it."""
+        page, key = self.page, self.fields[-1]['send']
+        page.browser.events = []
+        if key:
+            aim = page.press(key)
+            if not aim:
+                return dict(text='보내는 버튼이 꺼져 있어 누를 수 없음', refused={}, off=True, moved=None, gone=False, new=[])
+            if not aim['hit']:
+                return dict(text='보내는 버튼이 다른 요소(%s)에 가려 누를 수 없음' % b.clip(aim['cover'], 60), refused={}, off=True, moved=None, gone=False, new=[])
+            before = aim['before']
+        else:
+            before = page.state()
+            single = next((field for field in reversed(self.fields) if field['type'] not in ('textarea', 'select', 'checkbox', 'radio')), None)
+            if single:
+                page.run(READY % json.dumps(single['key']))
+                strike(page, 'Enter')
+            page.settle()
+        events, after = page.happened(), page.state()
+        self.complain(events, where)
+        before['checked'] = after['checked'] = None
+        text, new = outcome({}, before, after, events, page.origin)
+        answer = dict(text=text, refused={}, off=False, moved=events['moved'], gone=False, new=new)
+        if not events['moved']:
+            now = self.said()
+            answer['gone'] = all(entry is None for entry in now)
+            for field, help, entry in zip(self.fields, self.help, now):
+                if entry and not answer['gone']:
+                    words = [line for line in entry['said'] if line not in help]
+                    if not words and entry['native'] and after['invalid'] > before['invalid']:
+                        words = [entry['native']]
+                    if words or entry['invalid']:
+                        answer['refused'][field['key']] = b.clip(' '.join(words), 120) or '잘못된 값으로 표시됨'
+        return answer
+
+
+def enter(form, entry):
+    """The ordinary values, one field after another, with what each one changed on the page."""
+    page = form.page
+    for field in form.fields:
+        page.browser.events, before = [], page.state()
+        value = form.values[field['key']]
+        held = form.put(field, value)
+        page.browser.drain(.15)
+        after = page.state()
+        had = set(before['lines'])
+        item = dict(label=field['label'], typed=held if field['type'] in ('select', 'checkbox', 'radio') else value, held=held, type=field['type'], mode=field['mode'], size=field['size'],
+                    new=[b.clip(line, 60) for line in dict.fromkeys(after['lines']) if line not in had][:3], middle=None)
+        form.complain(page.happened(), quoted(field['label'], 60) + '에 적은 뒤')
+        # A field that rewrites its value often loses the cursor when the middle is edited. A seventh digit moves
+        # the separators, so the value really is rewritten.
+        if held and held != value and digits(field):
+            start = form.put(field, '123456')
+            if page.run(PLACE % (json.dumps(field['key']), 2)):
+                form.write('9')
+                page.browser.drain(.05)
+                text, at = page.run(CARET % json.dumps(field['key']))
+                item['middle'] = dict(start=start, value=text, after=bool(at and text[at - 1:at] == '9'))
+            form.put(field, value)
+        entry['fields'].append(item)
+
+
+def back(form, entry, controls):
+    """After sending, whether a button that appeared leads back to the form with its values."""
+    page, wanted = form.page, [item and item['value'] for item in entry.pop('held')]
+    for control in [item for item in page.run(CONTROLS) if item['key'] not in controls and item['kind'] == 'button'][:2]:
+        page.browser.events = []
+        if not page.press(control['key']):
+            continue
+        events = page.happened()
+        form.complain(events, '보낸 뒤 %s 버튼을 누른 뒤' % quoted(control['label'], 60))
+        if events['moved']:
+            return
+        now = form.said()
+        if any(now):
+            entry['back'] = dict(label=control['label'], kept=[item and item['value'] for item in now] == wanted)
+            return
+
+
+def unusual(form, entry, base, deadline, budget):
+    """One field at a time gets an unusual value, the rest stay ordinary."""
+    page, strict = form.page, any(field['required'] for field in form.fields)
+    ready = False
+    for field in form.fields:
+        queue, tried, limited, cleared = probes(field, strict), set(), False, None
+        entry['probes'].append(dict(label=field['label'], tries=[], cleared=None))
+        tries = entry['probes'][-1]['tries']
+        while queue:
+            value = queue.pop(0)
+            if value in tried or value == form.values[field['key']]:
+                continue
+            if budget[0] <= 0 or time.monotonic() > deadline:
+                entry['left'] += 1 + len(queue)
+                break
+            tried.add(value)
+            budget[0] -= 1
+            if not ready:
+                form.fresh()
+            ready = False
+            try:
+                quiet = set(page.state()['lines'])
+                held = form.put(field, value)
+                answer = form.send('%s에 %s을(를) 적어 보낸 뒤' % (quoted(field['label'], 60), shown(value)))
+            except Stuck:
+                form.fresh()
+                continue
+            words = answer['refused'].get(field['key'])
+            passed = not answer['refused'] and not answer['off'] and (answer['moved'], answer['gone']) == (base['moved'], base['gone']) and (base['gone'] or base['moved'])
+            tries.append(dict(value=value, held=held if held != value else None, verdict='refused' if words or answer['off'] else 'accepted' if passed else 'other', text=words or answer['text']))
+            if digits(field) and not limited and not passed and not answer['moved']:
+                near = numbers(words or ' '.join(answer['new'][:3]))
+                limited = bool(near)
+                queue = [str(n) for value in near for n in (value - 1, value, value + 1) if n >= 0] + queue
+            if not answer['moved'] and not answer['gone']:
+                form.put(field, form.values[field['key']])
+                if words and cleared is None:
+                    page.browser.drain(.15)
+                    cleared = entry['probes'][-1]['cleared'] = not [line for line in page.state()['lines'] if line not in quiet and line in words]
+                ready = bool(answer['refused'])
+        if not tries:
+            entry['probes'].pop()
+
+
+def stretch(form, entry, name, capture):
+    """Long text with a tag in it, at both sizes: does it stay text, and does the page still fit?"""
+    page, texts = form.page, [field for field in form.fields if field['type'] in ('text', 'search', 'textarea') and not digits(field) and not (field['most'] and field['most'] < 20)]
+    if not texts:
+        return
+    values = {field['key']: LONG + ' ' + TAG if field['type'] != 'textarea' else '첫 줄\n' + LONG * 2 + '\n' + TAG for field in texts}
+    entry['long'] = dict(tag=False, sizes=[])
+    for viewport, width, height, mobile in b.VIEWPORTS:
+        page.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=mobile)
+        page.load()
+        empty = page.run(b.measuring(mobile))
+        known, size = {item['name'] for item in empty['hidden']}, dict(viewport=viewport, over=0)
+        for when in ('적은 뒤', '적어 보낸 뒤'):
+            if when == '적은 뒤':
+                form.fill(values)
+                page.browser.drain(.2)
+            else:
+                answer = form.send('긴 글을 적어 보낸 뒤')
+                if answer['moved']:
+                    break
+            entry['long']['tag'] = entry['long']['tag'] or page.run(MADE)
+            now = page.run(b.measuring(mobile))
+            where = '입력: %s에서 긴 글을 %s' % (b.LABEL[viewport], when)
+            if now['overflow'] > max(1, empty['overflow'], size['over']):
+                size['over'] = now['overflow']
+                form.result['notes'].append('%s 가로로 %dpx 넘칩니다: %s' % (where, now['overflow'], b.clip(', '.join(now['wide']) or '요소 확인 필요')))
+            for hidden in now['hidden']:
+                if hidden['name'] not in known:
+                    known.add(hidden['name'])
+                    form.result['notes'].append(where + ' ' + b.hidden_text(hidden))
+            if mobile and when == '적은 뒤':
+                capture('긴 글을 적은 모바일 화면', width)
+        entry['long']['sizes'].append(size)
+    if entry['long']['tag']:
+        form.result['notes'].append('입력: 적은 %s가 글자가 아니라 실제 HTML로 처리됩니다. 다른 사람이 적은 내용을 보여 주는 화면이면 보안 문제입니다.' % TAG)
+
+
+def explore(browser, origin, path, out, index, own_server, seconds=SECONDS):
+    """Fill and send the forms that are visible when the page opens."""
+    result, deadline, budget = dict(forms=[], left=0, problems=[], notes=[]), time.monotonic() + seconds, [MAX_PROBES]
+    page, shots = Page(browser, origin, path), []
+    try:
+        groups, controls = {}, {item['key'] for item in page.run(CONTROLS)}
+        for field in page.run(FIELDS):
+            groups.setdefault(field['form'] or field['key'], []).append(field)
+        groups = list(groups.values())
+        result['left'] = sum(map(len, groups[MAX_FORMS:]))
+        for number, fields in enumerate(groups[:MAX_FORMS]):
+            if time.monotonic() > deadline - 10:
+                result['left'] += len(fields)
+                continue
+            entry = dict(send=fields[-1]['sendLabel'], fields=[], result='', stuck=False, back=None, probes=[], left=0, long=None, stored=[], shots=[], skipped=len(fields[MAX_FIELDS:]))
+
+            def capture(what, width=b.VIEWPORTS[0][1]):
+                if len(shots) < 4:
+                    name = '%d-typed-%d.jpg' % (index, len(shots))
+                    shots.append(name)
+                    entry['shots'].append(dict(name=page.capture(out / name, width), what=what))
+            try:
+                if number:
+                    page.load()
+                form = Form(page, fields[:MAX_FIELDS], own_server, result)
+                enter(form, entry)
+                result['forms'].append(entry)
+                entry['held'] = form.said()
+                base = form.send('예시 값을 보낸 뒤')
+                if base['refused']:   # once more, with a number the page asked for
+                    for field in form.fields:
+                        near = numbers(base['refused'].get(field['key'], '')) if digits(field) else []
+                        if near:
+                            form.values[field['key']] = str(near[0])
+                            form.put(field, str(near[0]))
+                    entry['held'], again = form.said(), form.send('예시 값을 고쳐 보낸 뒤')
+                    base = again
+                entry['result'] = base['text']
+                entry['stored'] = [] if base['moved'] else page.run(KEPT)[:8]
+                capture('예시 값을 보낸 뒤')
+                entry['stuck'] = bool(base['refused'] or base['off'])
+                if not base['moved'] and base['gone']:
+                    back(form, entry, controls)
+                entry.pop('held', None)
+                if not entry['stuck']:
+                    unusual(form, entry, base, deadline - 8, budget)
+                stretch(form, entry, number, capture)
+            except Stuck:
+                result['notes'].append('입력: 적는 동안 입력 칸이 사라져 %s 양식의 확인을 끝내지 못했습니다.' % quoted(entry['send'] or fields[0]['label'], 60))
+            finally:
+                entry.pop('held', None)
+                name, width, height, mobile = b.VIEWPORTS[0]
+                if not result['problems']:
+                    page.call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=mobile)
+    except TimeoutError:
+        result['problems'].append('입력하거나 보내는 중에 페이지가 응답하지 않습니다.')
+    finally:
+        page.close()
+    for key in ('problems', 'notes'):
+        unique = list(dict.fromkeys(result[key]))
+        result[key] = unique[:b.MAX_NOTES] + (['입력 확인 외 %d건' % (len(unique) - b.MAX_NOTES)] if len(unique) > b.MAX_NOTES else [])
+    return result
+
+
+def tried(item):
+    """The unusual values of one field on one line."""
+    parts = []
+    for attempt in item['tries']:
+        value = shown(attempt['value']) + ('(칸에는 %s)' % shown(attempt['held']) if attempt['held'] else '')
+        parts.append('%s %s' % (value, dict(refused='막음(%s)' % attempt['text'], accepted='받음').get(attempt['verdict'], '→ ' + attempt['text'])))
+    return ' · '.join(parts) + ({True: ' · 고치면 안내가 사라짐', False: ' · 고쳐도 다시 보내기 전에는 안내가 남음'}.get(item['cleared'], ''))
+
+
+def entered(item):
+    """What one ordinary value did."""
+    parts = [] if item['held'] == item['typed'] else ['칸에는 %s' % quoted(item['held'] or '', 60)]
+    if item['new']:
+        parts.append('화면에 새로 보임: ' + ', '.join(quoted(line, 60) for line in item['new']))
+    if item['middle']:
+        parts.append('%s의 앞 두 글자 뒤에 9를 넣으면 %s, 커서는 %s' % (quoted(item['middle']['start']), quoted(item['middle']['value']), '넣은 글자 바로 뒤' if item['middle']['after'] else '다른 자리로 튐'))
+    return ' · '.join(parts) or '칸 밖의 글자는 바뀌지 않음'
+
+
+def describe(page):
+    """The lines the AI and the log receive for one page."""
+    typing, lines = page.get('typing'), []
+    if not typing or not typing['forms']:
+        return lines
+    for form in typing['forms']:
+        lines.append('  입력: 칸 %d개에 예시 값을 적고 %s 보냈습니다.%s' % (len(form['fields']), quoted(form['send'], 60) + ' 버튼으로' if form['send'] else 'Enter로', ' 적지 않은 칸 %d개.' % form['skipped'] if form['skipped'] else ''))
+        for item in form['fields']:
+            lines.append('    %s ← %s: %s (type=%s%s, 글자 %gpx)' % (quoted(item['label'], 60), quoted(item['typed'] or ''), entered(item), item['type'], ', inputmode=' + item['mode'] if item['mode'] else '', item['size']))
+        lines.append('    보낸 결과: ' + form['result'] + (' · 브라우저 저장소에 남은 항목: ' + ', '.join(form['stored']) if form['stored'] else ''))
+        if form['stuck']:
+            lines.append('    예시 값이 받아들여지지 않아 다른 값은 시험하지 않았습니다.')
+        if form['back']:
+            lines.append('    보낸 뒤 %s 버튼 → 입력 칸으로 돌아감, 적은 값 %s' % (quoted(form['back']['label'], 60), '모두 유지' if form['back']['kept'] else '일부 또는 전부 달라짐'))
+        lines += ['    %s에 다른 값: %s' % (quoted(item['label'], 60), tried(item)) for item in form['probes']]
+        if form['left']:
+            lines.append('    제한 때문에 시험하지 않은 값 %d개' % form['left'])
+        if form['long']:
+            lines.append('    긴 글과 태그 %s: %s, %s' % (TAG, 'HTML로 처리됨' if form['long']['tag'] else '글자 그대로 표시', ', '.join('%s %s' % (b.LABEL[size['viewport']], '%dpx 넘침' % size['over'] if size['over'] else '넘침 없음') for size in form['long']['sizes'])))
+        lines += ['    캡처(%s): %s' % (shot['what'], shot['name']) for shot in form['shots']]
+    if typing['left']:
+        lines.append('  입력: 제한 때문에 적지 않은 칸 %d개' % typing['left'])
+    return lines
