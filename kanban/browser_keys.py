@@ -214,7 +214,10 @@ def onward(page, item, appeared, old, deadline, notes):
     at = page.run(FOCUS)
     if at and at['key'] != item['key'] and at['label'] != item['label']:
         view['focus'] = title(at)
-    stops, pictures, seen, inner, ended, last = [], [], {at['key']} if at else set(), 0, False, item['key']
+    # Where Tab starts. The pressed control may be gone, and its place taken by another one of a list.
+    origin = at['key'] if at else None
+    view['lost'] = at is None
+    stops, pictures, seen, inner, ended, last = [], [], {at['key']} if at else set(), 0, False, origin
     while len(stops) < MAX_STOPS and time.monotonic() < deadline:
         strike(page, 'Tab')
         page.browser.drain(.12)
@@ -239,7 +242,7 @@ def onward(page, item, appeared, old, deadline, notes):
     view.update(order=[title(stop) for stop in stops], more=not ended)
     if ended:
         found = [control for control in page.run(CONTROLS) if (control['key'], control['label']) not in old and control['key'] != item['key']]
-        missed = page.run(MISSED % json.dumps(page.run(BELOW % (json.dumps(item['key']), json.dumps(found)))))
+        missed = page.run(MISSED % json.dumps(page.run(BELOW % (json.dumps(origin), json.dumps(found)))))
         if missed:
             notes.append('키보드: %s 나타났지만 Tab으로 갈 수 없는 조작 요소: %s' % (name, ', '.join(quoted(label, 40) for label in missed[:6])))
     rings(page, stops, pictures, deadline)
@@ -290,8 +293,11 @@ def views(page, clicks, deadline, notes):
                 break
             if not clean:   # an earlier press may have had a part in it
                 continue
+            names = collections.Counter(spot[1] for spot in page.run(SPOTS))
             view = onward(page, item, {spot[0] for spot in new}, old, deadline, notes)
-            view.update(gone=[spot[1] for spot in gone], new=len(new))
+            # Compared by name: the rows below a removed one only moved up.
+            view['gone'] = list((collections.Counter(spot[1] for spot in first if spot[0] != item['key']) - names).elements())
+            view['new'] = len(new)
             if home and (aim := page.press(home)) and aim['hit']:
                 view['restored'] = changed(item) == ([], [])
             found.append(view)
@@ -367,7 +373,7 @@ def motion(browser, origin, path):
 
 def passed(view):
     """Where Tab goes after one press, on one line."""
-    parts = ['%s%s 이어서 Tab을 누르면: %s' % (pressed(view), ' 초점이 %s(으)로 옮겨 감,' % view['focus'] if view['focus'] else '', ' → '.join(view['order']) or '더 갈 곳 없음') + (' …' if view['more'] else '')]
+    parts = ['%s%s 이어서 Tab을 누르면: %s' % (pressed(view), ' 초점이 %s(으)로 옮겨 감,' % view['focus'] if view['focus'] else ' 초점이 어느 요소에도 남지 않음,' if view.get('lost') else '', ' → '.join(view['order']) or '더 갈 곳 없음') + (' …' if view['more'] else '')]
     if view['gone']:
         parts.append('이제 Tab으로 가지 않는 요소: ' + ', '.join(quoted(label, 40) for label in view['gone'][:6]) + (' 외 %d개' % (len(view['gone']) - 6) if len(view['gone']) > 6 else ''))
     if view['restored'] is not None:
