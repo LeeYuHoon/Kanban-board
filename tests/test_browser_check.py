@@ -284,6 +284,35 @@ f.onsubmit=e=>{e.preventDefault();sent=true;if(check()){f.hidden=true;$('d').hid
             self.assertTrue(b.SHOT.fullmatch(shot['name']) and (self.out / shot['name']).is_file())
         self.assertIn('커서는 다른 자리로 튐', text)
 
+    def test_fields_that_a_press_brings_up_are_filled_too(self):
+        # Two choices with their own fields, a limit at each end, and a send button that is not a submit button.
+        page, text = self.typed('''<form onsubmit="event.preventDefault()"><label><input type="radio" name="w" value="g">선물</label><label><input type="radio" name="w" value="l">편지만</label>
+<div id="f" hidden><label>이름 <input id="n"></label><label id="m">금액 <input id="a" inputmode="numeric" aria-describedby="e"></label><p id="e"></p><button type="button" onclick="send()">보냈어요</button></div></form><p id="done" hidden>마쳤어요</p>
+<script>const $=i=>document.getElementById(i),q=document.forms[0];q.onchange=()=>{if(q.w.value){$('f').hidden=false;$('m').hidden=q.w.value!=='g';}};
+function send(){const v=+$('a').value;$('e').textContent='';if(q.w.value==='g'&&!(v>=1000))$('e').textContent='1,000원 이상';else if(q.w.value==='g'&&v>=50000)$('e').textContent='50,000원 미만';else{q.hidden=true;$('done').hidden=false;}}</script>''')
+        gift, letter = page['typing']['forms']
+        self.assertEqual([(form['way'], [f['label'] for f in form['fields']], form['send']) for form in (gift, letter)],
+                         [('“선물” 선택 칸을 누른 뒤', ['이름', '금액'], '보냈어요'), ('“편지만” 선택 칸을 누른 뒤', ['이름'], '보냈어요')], text)
+        tries = {t['value']: t['verdict'] for probe in gift['probes'] if probe['label'] == '금액' for t in probe['tries']}
+        self.assertEqual([tries[v] for v in ('999', '1000', '49999', '50000')], ['refused', 'accepted', 'accepted', 'refused'], text)
+        self.assertIn('새로 보임: “마쳤어요”', letter['result'])
+        self.assertIn('입력: “선물” 선택 칸을 누른 뒤 나타난 양식의 칸 2개에', text)
+
+    def test_every_way_to_a_field_is_walked(self):
+        # A menu, then a dialog; the row buttons open the same one. The form outside stays its own.
+        page, text = self.typed('''<input aria-label="검색어"><button>검색</button><button onclick="m.hidden=false">메뉴</button><div id="m" hidden><button onclick="d.showModal()">새 메모</button></div>
+<dialog id="d"><form method="dialog"><input aria-label="메모"><button>저장</button></form></dialog><ul><li><button onclick="d.showModal()">고치기</button></li><li><button onclick="d.showModal()">고치기</button></li></ul>''')
+        self.assertEqual([(form['way'], [f['label'] for f in form['fields']]) for form in page['typing']['forms']], [('', ['검색어']), ('“새 메모” 버튼을 누른 뒤', ['메모'])], text)
+        # A field that depends on a list, then a second step, and at 390px the first choice makes the page too wide.
+        page, text = self.typed('''<form id="one"><select aria-label="받는 법" onchange="x.hidden=this.value!=='집'"><option value="">고르기</option><option>집</option></select><label id="x" hidden>주소 <input></label><button type="button" onclick="one.hidden=true;two.hidden=false">다음</button></form>
+<form id="two" hidden onsubmit="event.preventDefault();two.hidden=true;end.hidden=false"><label>전화 <input type="tel"></label><button>완료</button></form>
+<button onclick="w.hidden=false">메모 쓰기</button><div id="w" hidden><div style="width:600px">넓은 줄</div><textarea aria-label="메모"></textarea><button>저장</button></div><p id="end" hidden>끝</p>''')
+        forms = {form['way']: form for form in page['typing']['forms']}
+        self.assertIn('“다음” 버튼으로 보낸 뒤', forms, text)
+        self.assertIn('새로 보임: “끝”', forms['“다음” 버튼으로 보낸 뒤']['result'], text)
+        self.assertTrue(any([f['label'] for f in form['fields']] == ['받는 법', '주소'] for form in forms.values()), text)
+        self.assertRegex('\n'.join(page['notes']), '입력: 모바일 390px에서 “메모 쓰기” 버튼을 누른 뒤 가로로 [0-9]+px 넘칩니다')
+
     def test_what_goes_wrong_with_typed_text_is_found(self):
         page, text = self.typed('''<input id="t" placeholder="할 일"><button onclick="l.innerHTML+='<li style=white-space:nowrap>'+t.value+'</li>'">추가</button><ul id="l"></ul><script>const t=document.querySelector('#t'),l=document.querySelector('#l');</script>''')
         notes = '\n'.join(page['notes'])
@@ -309,7 +338,7 @@ f.onsubmit=e=>{e.preventDefault();sent=true;if(check()){f.hidden=true;$('d').hid
         self.assertTrue(page['typing']['forms'][0]['stuck'])
         self.assertIn('예시 값이 받아들여지지 않아', text)
         page, text = self.typed('<p>글만 있음</p>')
-        self.assertEqual((page['typing'], '입력:' in text), (dict(forms=[], left=0), False))
+        self.assertEqual((page['typing'], '입력:' in text), (dict(forms=[], left=0, openers_left=0), False))
 
     def test_presses_are_bounded_and_can_be_turned_off(self):
         many = ''.join('<p><button onclick="this.after(1)">행 %d</button></p>' % i for i in range(30)) + '<a href="#x" onclick="this.after(2)">다른 종류</a>'
