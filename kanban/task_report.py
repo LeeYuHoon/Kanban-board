@@ -159,6 +159,8 @@ def build(store, task_id):
         else:
             lines += [note]
         lines += ['', '## 검증과 검수', '', '- 검증 명령: `' + ' '.join(flow['validation']).replace('`', "'") + '`', '- 프로그램 검증 결과: ' + VALIDATION.get(workflows.validation_result(flow), '이 코드의 결과 기록 없음'), '- 자동 수정: %d회 (최대 %d회)' % (flow.get('retries', 0), flow.get('max_retries', 0))]
+        if workflows.validation_result(flow)=='pass' and flow['validation_result'].get('chrome_suite'):
+            lines += ['', '### Google Chrome 격리 시험', ''] + _quote(flow['validation_result']['chrome_suite'])
         if (flow.get('review') or {}).get('summary'):
             lines += ['- 검수 판단: ' + ('문제 발견 · 사용자가 남은 지적을 그대로 두기로 결정' if flow['review'].get('accepted_by_user') else '결함 없음 · AI가 확인하지 못한 항목은 사용자가 직접 확인' if flow['review'].get('confirmed_by_user') else '승인'), ''] + _quote(str(flow['review']['summary']))
         elif flow.get('feedback'):

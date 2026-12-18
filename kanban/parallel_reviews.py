@@ -1,6 +1,7 @@
 """Durable, read-only review groups over one frozen workspace."""
 import json
 import uuid
+import re
 from . import collaboration as c, executions as runs
 from .workspace_artifacts import capture, answers
 
@@ -153,6 +154,53 @@ def reset(engine,state):
     state['parallel_group']=None
 
 
+def disputed_files(group):
+    """Only concrete findings from a reviewer who actually requested changes."""
+    files=set()
+    for member in group['members']:
+        result=member['result']
+        if verdict_of(result)!='fail':
+            continue
+        for item in result['findings']:
+            if (item['severity'] in ('medium','high','critical') and
+                    all(item[k].strip() for k in ('title','evidence','reproduction'))):
+                files.add(re.sub(r':\d+(?:[-:]\d+)?$', '', item['file'].strip()))
+    return files
+
+
+def repair_disagreement(engine,state,group,parent):
+    """One bounded retry. Never convert a disagreement to an approval."""
+    from . import automation, workflows
+    if (not automation.automatic(state) or state.get('dispute_retry') or
+            state['retries']>=state['max_retries'] or group['digest']!=state.get('verified_digest')):
+        return False
+    previous=next((g for g in reversed(state.get('review_history',[]))
+                   if g['id']==group['id'] and g['round']==0 and g['digest']==group['digest']),None)
+    if not previous:
+        return False
+    files=disputed_files(group)
+    if not files or not files.issubset(disputed_files(previous)):
+        return False
+    changed={name for status,name in workflows.changed_files(parent) if status in ('A','M')}
+    if not files.issubset(changed):
+        return False
+    needed=2+bool(state.get('browser_check'))+sum(len(c.members(state['roles'][k])) for k in ('test','review'))
+    with engine.store.connect() as db:
+        used=db.execute('SELECT count(*) FROM workspace_runs WHERE flow_id=?',(state['id'],)).fetchone()[0]
+    if used+needed>state['max_runs']:
+        return False
+    try:
+        engine._require_time(state)
+    except ValueError:
+        return False
+    state['dispute_retry']=dict(group=group['id'],digest=group['digest'],files=sorted(files))
+    state['review_history'].append(group)
+    state['parallel_group']=None
+    automation.event(state,'교차 검토에서 재현 근거가 남은 변경 파일 자동 수정 · '+', '.join(sorted(files))[:300])
+    engine._retry(state,json.dumps(group['result'],ensure_ascii=False))
+    return True
+
+
 def tick(engine,state):
     group=state.get('parallel_group')
     if not group:
@@ -199,6 +247,8 @@ def tick(engine,state):
         group.update(round=1,peer_results=prior[:24000],members=[dict(assignment=m['assignment'],run_id=uuid.uuid4().hex,status='pending') for m in group['members']])
         state.update(status='running',error='의견이 달라 쟁점을 한 번 교차 검토합니다.');engine._save(state);return
     if result['disagreement']:
+        if repair_disagreement(engine,state,group,parent):
+            return
         state['feedback']=json.dumps(result,ensure_ascii=False)[-12000:];engine.hold_rejection(state,result)
         state.update(status='paused',restart_code=True,error='교차 검토 후에도 의견이 다릅니다. 지적 근거를 확인한 뒤 수정 단계로 재개하세요.');engine._save(state);return
     if result['verdict']=='fail':

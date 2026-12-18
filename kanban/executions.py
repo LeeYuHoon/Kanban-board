@@ -235,8 +235,12 @@ class Manager:
             if validation_args is not None:
                 from .validation_worker import arguments
                 from .browser_check import config
-                # A dict is the app's own browser check, a list is the user's validation command.
-                validation_args=config(validation_args,internal=True) if isinstance(validation_args,dict) else arguments(validation_args)
+                if isinstance(validation_args,dict) and set(validation_args)=={'browser_suite'}:
+                    from .browser_suite import module_name
+                    if not flow_id or not module_name(validation_args['browser_suite']):
+                        raise ValueError('브라우저 시험 모듈을 확인하세요.')
+                else:
+                    validation_args=config(validation_args,internal=True) if isinstance(validation_args,dict) else arguments(validation_args)
                 selected={'tool':'validator','model':'','effort':'default'}
             else:
                 if selected['tool'] != 'ollama':
