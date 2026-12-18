@@ -153,6 +153,15 @@ class BrowserTests(unittest.TestCase):
         page = report['pages'][0]
         return report, page, {click['label']: click['result'] for click in page['clicks']}
 
+    def test_clipboard_denial_shows_fallback_and_does_not_replace_success(self):
+        report, page, done = self.pressed("""
+<button onclick="navigator.clipboard.writeText('demo').then(()=>msg.textContent='완료').catch(e=>msg.textContent=e.name+' 직접 복사')">복사</button>
+<p id=msg role=status></p>""")
+        self.assertTrue(report['passed'], report)
+        self.assertIn('완료',done['복사'])
+        self.assertIn('NotAllowedError 직접 복사',page['clicks'][0]['clipboard_denied'])
+        self.assertNotIn('처리되지 않은 오류',done['복사'])
+
     def test_controls_are_pressed_and_their_effect_is_recorded(self):
         count = ['osascript', '-l', 'JavaScript', '-e', 'ObjC.import("AppKit"); $.NSPasteboard.generalPasteboard.changeCount']
         clipboard = subprocess.run(count, capture_output=True).stdout
@@ -173,6 +182,8 @@ class BrowserTests(unittest.TestCase):
                             '알림': '알림 창 “저장됨”', '삭제': '확인 창 “지울까요?” (취소로 답함)', '빈 버튼': '눈에 띄는 반응 없음', '동의': '켜짐', '정렬': '“날짜” 선택', '더 보기': '펼친 내용',
                             '보내기': '필수 입력이 비어 있어', '이동': '이동: /other.html', '새 창': '새 창 열기: /other.html', '인쇄': '인쇄 창 열기', '창 열기': '창 내용', '마지막': '마지막 동작'}.items():
             self.assertIn(text, done.get(label, '(누르지 않음)'), label)
+        self.assertIn('처리되지 않은 오류 감지',done['새 방식 복사'])
+        self.assertNotIn('권한 거부',done['옛 방식 복사'])
         self.assertNotIn('꺼진 버튼', done)
         self.assertTrue(next(c for c in page['clicks'] if c['label'] == '마지막')['fresh'], 'the open dialog covered it, so the page was opened again')
         shots = [c['screenshot'] for c in page['clicks'] if c['screenshot']]

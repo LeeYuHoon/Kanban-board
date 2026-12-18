@@ -288,7 +288,7 @@ async function load(){
   if(r.page==='task'){const t=state.task,b=board(t.board_id),local=!b?.device_id,place=deviceLabel(b);state.mounted=t.id;state.startError=null;
    WorkspaceStage.mount({task:t,esc,mark,toolName:TOOL,modelName,effortName,locationLabel:place});
    WorkspaceExecution.mount({api,task:t,esc,mark,toolName:{...TOOL,validator:'검증 명령'},modelName,effortName,catalog:state.catalog,locationLabel:place});
-   WorkspaceAutomation.mount({api,task:t,esc,roleRow,readRoles,roleGroup,readRoleGroup,legacy:state.legacy});
+   WorkspaceAutomation.mount({api,local,task:t,esc,roleRow,readRoles,roleGroup,readRoleGroup,legacy:state.legacy});
    await WorkspacePolicies.mount({api,esc,projects:state.projects,task:t});
    if(local&&token===routeToken){await WorkspaceRouting.mount({api,esc,task:t});await WorkspaceTerminal.mount({api,esc,task:t});await WorkspaceGraph.mount({api,esc,task:t,projects:state.projects});}}
   if(r.page==='toolbox'){if(r.tab==='active')await WorkspaceTools.mount({api,esc,catalog:state.mainCatalog,toolName:TOOL});else if(r.tab==='recommended')await WorkspaceDiscovery.mount({api,esc});else await WorkspaceEvaluations.mount({api,esc,view:r.tab});}

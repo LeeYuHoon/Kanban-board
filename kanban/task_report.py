@@ -80,6 +80,10 @@ def build(store, task_id):
     flow = flows[0] if flows else None
     history = sorted(runs.listing(store, task_id), key=lambda run: run['created_at'])
     status = STATUS.get(flow['status'], flow['status']) if flow else (STATUS.get(history[-1]['status'], history[-1]['status']) if history else '시작 전')
+    if flow and flow.get('scheduled'):
+        status = '시작 예약'
+    if flow and flow.get('undone_at'):
+        status = '원본 반영 취소됨'
     lines = ['# ' + task['title'] + ' — 작업 보고서', '', '- **프로젝트**: ' + project, '- **상태**: ' + status,
              '- **작업 생성**: ' + _local(task['created_at']), '- **보고서 생성**: ' + datetime.now().astimezone().strftime('%Y-%m-%d %H:%M'),
              '', '## 목표', ''] + _quote(task['goal']) + ['', '## 담당', '']
@@ -87,6 +91,45 @@ def build(store, task_id):
     lines += _table(['단계', 'AI 도구', '모델', '추론 노력'], [(label, TOOL.get(m['tool'], m['tool']), m.get('model') or '기본 모델', m.get('effort', '')) for label, m in members])
     files, patch, note = [], None, ''
     if flow:
+        options = flow.get('automation', {})
+        if options:
+            heading = '야간 작업 보고서' if options['mode'] == 'night' else '이번 실행 요약'
+            lines += ['', '## ' + heading, '', '실행 한도 %d회 · %d분 · 자동 수정 %d/%d회' %
+                      (flow['max_runs'], flow['max_seconds']//60, flow['retries'], flow['max_retries'])]
+            if options.get('start_at'):
+                lines += ['예약 시각 ' + datetime.fromtimestamp(options['start_at']).strftime('%Y-%m-%d %H:%M')]
+            if flow.get('usage'):
+                lines += [''] + _table(['도구', '모델', '실행', '실패·중단', '누적 시간', '입력 / 출력 토큰 (보고 횟수)'],
+                    [(r['tool'], r['model'] or '기본', str(r['count']), str(r['failures']),
+                      '%d초' % round(r['seconds'] or 0),
+                      '%d / %d (%d회)' % (r['inputs'],r['outputs'],r['measured']) if r['measured'] else '미보고')
+                     for r in flow['usage']])
+            for entry in options.get('events', []):
+                lines += ['- ' + _local(entry['at']) + ' · ' + _cell(entry['message'])]
+            extra = flow.get('followup', {})
+            if extra.get('observations'):
+                stale = ' (이후 코드가 바뀜)' if extra['digest'] != flow.get('verified_digest') else ''
+                lines += ['', '### Chrome 추가 검증' + stale, '']
+                for page in extra['observations']:
+                    if 'steps' in page:
+                        lines += ['- ' + _cell(page['path']) + ' · ' + _cell(page['title']), '']
+                        lines += _table(['조작','관찰 결과'], [[s['action'],s['result']] for s in page['steps']])
+                        continue
+                    lines += ['- ' + _cell(page['path']) + ' · ' + ' / '.join(
+                        '%d. %s' % (i, _cell(q)) for i, q in enumerate(page['questions'], 1))]
+                    rows = []
+                    for step in [page['initial'], *page['clicks']]:
+                        label = '%d번 클릭' % step['question'] if 'question' in step else '시작'
+                        rows.append([label] + [', '.join(str(i) for i,on in enumerate(step[k],1) if on)
+                                               or '없음' for k in ('open','visible')])
+                    lines += [''] + _table(['조작','펼쳐진 항목','답변이 보이는 항목'], rows)
+            if options.get('criteria'):
+                check = flow.get('criteria_check', {})
+                names = {'pending':'미확인', 'implemented':'구현 확인', 'verified':'검증 완료'}
+                values = check.get('items') if check.get('digest') == flow.get('verified_digest') else None
+                lines += ['', '### 완료 조건', '']
+                for i, item in enumerate(options['criteria']):
+                    lines += ['- [%s] %s' % (names[values[i]] if values else '미확인', _cell(item))]
         brief = flow.get('preparation')
         if brief:
             lines += ['', '## 작업 준비', '', brief['objective'], '', '**확인한 근거**', ''] + ['- ' + item for item in brief['evidence']]
@@ -105,7 +148,9 @@ def build(store, task_id):
                 lines += ['', '추가 지시: ' + flow['answers']['extra']]
         if flow.get('plan'):
             approved = flow.get('approved_plan_revision')
-            lines += ['', '## 작업 계획', '', '사용자가 승인한 계획 (버전 %d)' % approved if approved else '아직 승인하지 않은 계획 초안', ''] + _quote(flow['plan'])
+            automatic = any(v.get('source') == 'automatic' and v['revision'] == approved for v in flow.get('plan_versions', []))
+            label = '자동 승인한 계획' if automatic else '사용자가 승인한 계획'
+            lines += ['', '## 작업 계획', '', '%s (버전 %d)' % (label, approved) if approved else '아직 승인하지 않은 계획 초안', ''] + _quote(flow['plan'])
         files, patch, note = _changes(store, flow)
         lines += ['', '## 변경 내용', '']
         if files:

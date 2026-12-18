@@ -79,7 +79,13 @@ def parse(raw):
     if verdict=='pass' and unverified:verdict='unverified'
     elif verdict=='unverified' and not unverified:
         unverified=[dict(item='검수 담당이 확인을 마치지 못했습니다.',reason=value['summary'][:2000],how='')]
-    return dict(approved=verdict=='pass',verdict=verdict,summary=value['summary'][:6000],findings=findings,unverified=unverified)
+    result=dict(approved=verdict=='pass',verdict=verdict,summary=value['summary'][:6000],findings=findings,unverified=unverified)
+    checks=value.get('checks')
+    if isinstance(checks,list) and 0<len(checks)<=20 and all(
+            isinstance(item,dict) and item.get('status') in ('verified','implemented','pending')
+            and isinstance(item.get('evidence'),str) and item['evidence'].strip() for item in checks):
+        result['checks']=[dict(status=item['status'],evidence=item['evidence'][:500]) for item in checks]
+    return result
 
 
 def merge(members):
@@ -99,8 +105,14 @@ def merge(members):
     verdicts=[verdict_of(m['result']) for m in members];failed=[v=='fail' for v in verdicts]
     # Only "a defect exists" against "no defect found" is a disagreement worth a cross review.
     verdict='fail' if any(failed) else 'unverified' if 'unverified' in verdicts else 'pass'
-    return dict(approved=verdict=='pass',verdict=verdict,disagreement=any(failed) and not all(failed),unverified=list(unverified.values())[:20],
+    result=dict(approved=verdict=='pass',verdict=verdict,disagreement=any(failed) and not all(failed),unverified=list(unverified.values())[:20],
                 summary='\n'.join(str(i+1)+'. '+m['result']['summary'] for i,m in enumerate(members)),findings=list(findings.values()))
+    checks=[m['result'].get('checks',[]) for m in members]
+    if checks and checks[0] and all(len(group)==len(checks[0]) for group in checks):
+        order=('pending','implemented','verified')
+        result['checks']=[dict(status=min((i['status'] for i in group),key=order.index),
+                               evidence=' / '.join(i['evidence'] for i in group)) for group in zip(*checks)]
+    return result
 
 
 def notes(state):
@@ -202,5 +214,7 @@ def tick(engine,state):
     if group['stage']=='test':
         state['feedback']=result['summary'];state.setdefault('review_history',[]).append(group);state['parallel_group']=None
         state.update(stage='review',status='running',error=None)
+        from .automation import manual_gate
+        manual_gate(state)
     else:state.update(status='awaiting_approval',review=result,error=None)
     engine._save(state)

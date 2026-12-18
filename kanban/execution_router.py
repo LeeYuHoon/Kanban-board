@@ -46,6 +46,7 @@ class Router:
         remote=self._remote_flow(identifier)
         if action in ('pause','cancel') and not data:
             return self.gateway.flow_action(identifier,'pause',cancel=action=='cancel') if remote else self.engine.pause(identifier,cancel=action=='cancel')
+        if not remote and action in ('criteria','undo'):return self.engine.control(identifier,action,data)
         if action=='resume':return self.gateway.flow_action(identifier,'resume',data=data) if remote else self.engine.resume(identifier,data)
         if action=='plan':return self.gateway.flow_action(identifier,'plan',data=data) if remote else self.engine.plan(identifier,data)
         if action=='answers':return self.gateway.flow_action(identifier,'answers',data=data) if remote else self.engine.answer(identifier,data)

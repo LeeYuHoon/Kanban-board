@@ -31,6 +31,7 @@ def migrate(db):
         'parent_run': 'TEXT', 'workspace_key': "TEXT NOT NULL DEFAULT ''",
         'handoff': "TEXT NOT NULL DEFAULT ''", 'instruction': "TEXT NOT NULL DEFAULT ''", 'flow_id': 'TEXT',
         'write_allowed': 'INTEGER NOT NULL DEFAULT 1', 'failure_kind': 'TEXT',
+        'reported_input': 'INTEGER', 'reported_output': 'INTEGER',
         'validation_args': "TEXT NOT NULL DEFAULT '[]'",
         'policy_snapshot': "TEXT NOT NULL DEFAULT '{}'",
         # What the worker actually handed to the CLI: rule version/hash, prompt hash, access mode.
@@ -50,8 +51,21 @@ def migrate(db):
     db.execute('CREATE INDEX IF NOT EXISTS workspace_remote_flow_task ON workspace_remote_flows(task_id)')
     db.execute('CREATE TABLE IF NOT EXISTS execution_remote_events(run_id TEXT NOT NULL,remote_seq INTEGER NOT NULL,PRIMARY KEY(run_id,remote_seq))')
     db.execute('CREATE INDEX IF NOT EXISTS workspace_run_status ON workspace_runs(status)')
+    db.execute('CREATE INDEX IF NOT EXISTS workspace_run_flow ON workspace_runs(flow_id)')
     db.execute('CREATE INDEX IF NOT EXISTS workspace_run_task ON workspace_runs(task_id,created_at)')
     db.execute('CREATE INDEX IF NOT EXISTS workspace_output_cursor ON workspace_run_output(run_id,seq)')
+
+
+def record_usage(store, run_id, usage):
+    """Only terminal CLI events carry per-run totals. Missing counts are not zero."""
+    if not isinstance(usage, dict):
+        return
+    values = (usage.get('input_tokens'), usage.get('output_tokens'))
+    if not all(type(n) is int and 0 <= n < 10**12 for n in values):
+        return
+    with store.connect() as db:
+        db.execute('UPDATE workspace_runs SET reported_input=?,reported_output=? WHERE id=?',
+                   (*values, run_id))
 
 
 def row_value(row):
@@ -222,7 +236,7 @@ class Manager:
                 from .validation_worker import arguments
                 from .browser_check import config
                 # A dict is the app's own browser check, a list is the user's validation command.
-                validation_args=config(validation_args) if isinstance(validation_args,dict) else arguments(validation_args)
+                validation_args=config(validation_args,internal=True) if isinstance(validation_args,dict) else arguments(validation_args)
                 selected={'tool':'validator','model':'','effort':'default'}
             else:
                 if selected['tool'] != 'ollama':
