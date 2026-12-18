@@ -301,7 +301,16 @@ class Engine:
         role='plan' if stage=='preparation' else 'test' if stage in ('validate','browser') else stage
         data=dict(id=identifier,role=role,revision=state['revision'],mode='worktree',assignment=state['roles'][role])
         if state.get('parent'):data['parent']=state['parent']
-        run=self.runner.start(state['task_id'],data,flow_id=state['id'],write_allowed=stage=='code',context=self._context(state),validation_args=state['validation'] if stage=='validate' else browser_followup.settings(state) if stage=='browser' else None)
+        validation_args=None
+        if stage=='validate':
+            from . import browser_suite
+            validation_args=state['validation']
+            if browser_suite.module_name(validation_args) and browser_suite.selected(state,runs.detail(self.store,state['parent'])['workspace']):
+                validation_args=dict(browser_suite=validation_args)
+                automation.event(state,'Google Chrome 격리 시험 · '+state['validation'][-1])
+        elif stage=='browser':
+            validation_args=browser_followup.settings(state)
+        run=self.runner.start(state['task_id'],data,flow_id=state['id'],write_allowed=stage=='code',context=self._context(state),validation_args=validation_args)
         state.update(current_run=run['id'],pending_run=None,status='running',error=None)
         if not state['root_run']:state['root_run']=run['id']
         entry={'stage':stage,'run_id':run['id']}
@@ -446,6 +455,9 @@ class Engine:
             if state['stage']=='validate':
                 empty=no_tests(self.store,run['id'])
                 state['validation_result']=dict(result='empty' if empty else 'pass',digest=snapshot['digest'],run_id=run['id'])
+                if run.get('validation_args','').startswith('{') and 'browser_suite' in json.loads(run['validation_args']):
+                    state['validation_result']['chrome_suite']=command_output(self.store,run['id']).strip()[-1500:]
+                    automation.event(state,'Google Chrome 격리 시험 완료 · 검수 근거 전달')
                 state['feedback']=('실행된 테스트 0건. ' if empty else '검증 명령 종료 코드 0. ')+' '.join(state['validation'])
             if state['stage']=='browser':
                 report=browser_check.load(self.store,run['id'])

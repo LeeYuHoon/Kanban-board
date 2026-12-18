@@ -18,6 +18,10 @@ from .store import Store, now
 def command(run):
     edit = run['mode'] == 'worktree' and run.get('write_allowed',1)
     if run['tool'] == 'validator' and run['validation_args'].startswith('{'):
+        settings=json.loads(run['validation_args'])
+        if 'browser_suite' in settings:
+            from .browser_suite import command as suite_command
+            return suite_command(settings['browser_suite'])
         return [sys.executable,'-m','kanban.browser_check',run['validation_args'],run['base_commit'] or '',run['browser_folder']]
     if run['tool'] == 'validator':
         return [sys.executable,'-m','kanban.validation_worker',run['validation_args']]

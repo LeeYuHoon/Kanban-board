@@ -599,3 +599,133 @@ def describe(page):
     if typing.get('openers_left'):
         lines.append('  입력: 제한 때문에 새 칸이 나오는지 눌러 보지 않은 요소 %d개' % typing['openers_left'])
     return lines
+
+
+# Keep the element and all strings in Chrome. Recheck focus and eligibility before
+# every CDP edit, since focus/input handlers can replace or lock the field.
+IME_READY = r'''(()=>{
+const sensitive=/pass(?:word|code|wd)?|pwd|secret|token|api[\s_-]*(?:key|키(?!워드))|(?:개인|접근|액세스)[\s_-]*키(?!워드|보드)|(?:복구|백업)[\s_-]*코드|(?:private|access)[\s_-]*key|backup[\s_-]*code|auth(?:entic|oriz|oris|code|key|token|[\W_]|$)|credential|otp|one[\s_-]*time|verif|security|captcha|recovery|seed[ _-]?phrase|two[ _-]?factor|2fa|pin(?:\b|[_0-9]|code)|cvv|cvc|(?:debit|payment|credit)|card[\s_-]*(?:num|no|holder|exp|code|pin|cvc|cvv|\d)|\bcard$|cc[-_ ]|account|bank|iban|ssn|licen[cs]e|면허|phone|mobile|tel\b|e-?mail|login|user[ _-]?name|비밀|비번|암호|인증|보안|토큰|일회용|핀번호|주민|신분|여권|신용카드|체크카드|카드\s*(?:번호|소유|명의|유효|비밀|$)|계좌|전화|휴대|연락처|생년|결제|메일|로그인|아이디/i;
+function safe(e){
+ if((e.tagName==='INPUT'&&!/^(text|search|)$/i.test(e.getAttribute('type')||''))||!['text','search','textarea'].includes(e.type)||!['','text','search'].includes(e.inputMode)||
+    e.maxLength===0||e.readOnly||e.closest(':disabled,[inert],[hidden],[aria-disabled=true i],[aria-readonly=true i],[aria-hidden=true i]')||
+    !e.checkVisibility({opacityProperty:true,visibilityProperty:true,checkOpacity:true,checkVisibilityCSS:true}))return false;
+ const style=getComputedStyle(e),r=e.getBoundingClientRect();
+ if(style.webkitTextSecurity && style.webkitTextSecurity!=='none')return false;
+ if(r.width<=0||r.height<=0||document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)!==e)return false;
+ const attr=k=>e.getAttribute(k)||'';
+ const refs=(attr('aria-labelledby')+' '+attr('aria-describedby')).split(/\s+/).map(id=>document.getElementById(id)?.textContent);
+ const hints=[e.id,e.name,e.placeholder,e.title,attr('data-testid'),attr('aria-label'),...refs,...Array.from(e.labels||[],l=>l.textContent)];
+ return /^(on|off|)$/i.test(attr('autocomplete'))&&!hints.some(s=>sensitive.test(s||''));
+}
+const e=Array.from(document.querySelectorAll('input,textarea')).find(el=>el.value===''&&safe(el));
+if(!e)return false;
+e.focus({preventScroll:true});
+const active=()=>e.isConnected&&document.activeElement===e&&safe(e);
+if(!active()||e.value!=='')return false;
+const counts={compositionstart:0,compositionupdate:0,compositionend:0,composingInputs:0};
+for(const name of ['compositionstart','compositionupdate','compositionend','input']){
+ window.addEventListener(name,event=>{
+   // CDP insertText can finish the composition with an untrusted end event.
+   if(event.target!==e||(!event.isTrusted&&name!=='compositionend'))return;
+   if(name!=='input')counts[name]++;
+   else if(event.isComposing)counts.composingInputs++;
+ },true);
+}
+window.__kanbanIme=expected=>({...counts,active:active(),matches:e.isConnected&&e.value===expected});
+return true;
+})()'''
+
+IME_PREPARE = """window.addEventListener('submit',event=>event.preventDefault(),true);
+HTMLFormElement.prototype.submit=function(){};"""
+
+
+def observe_ime(call, drain):
+    def evaluate(script):
+        reply = call('Runtime.evaluate', expression=script, returnByValue=True)
+        return reply['result']['value']
+
+    if evaluate(IME_READY) is not True:
+        return dict(status='no_target')
+    matches = []
+    for text in ('ㅎ', '하', '한'):
+        call('Input.imeSetComposition', text=text, selectionStart=1, selectionEnd=1)
+        drain(.05)
+        state = evaluate('window.__kanbanIme(%s)' % json.dumps(text))
+        matches.append(state['matches'] is True)
+        if state['active'] is not True:
+            result = dict(status='interrupted', steps=matches)
+            break
+    else:
+        call('Input.insertText', text='한')
+        drain(.2)
+        state = evaluate('window.__kanbanIme(%s)' % json.dumps('한'))
+        result = dict(status='observed', steps=matches, committed=state['matches'] is True)
+    for name in ('compositionstart', 'compositionupdate', 'compositionend', 'composingInputs'):
+        count = state.get(name, 0)
+        if type(count) is not int or count < 0:
+            raise ValueError
+        result[name] = count
+    return result
+
+
+def ime(browser, url, deadline):
+    """Use a disposable storage context and reserve time for its cleanup."""
+    if deadline - time.monotonic() < 2:
+        return dict(status='budget')
+    end = min(deadline, time.monotonic() + 5)
+    context = session = None
+
+    def remaining():
+        left = end - time.monotonic() - .4
+        if left <= 0:
+            raise TimeoutError
+        return left
+
+    def call(method, **params):
+        return browser.call(method, session, seconds=remaining(), **params)
+
+    def drain(seconds):
+        if remaining() < seconds:
+            raise TimeoutError
+        browser.drain(seconds)
+
+    try:
+        context = call('Target.createBrowserContext', disposeOnDetach=True)['browserContextId']
+        tab = call('Target.createTarget', url='about:blank', browserContextId=context)['targetId']
+        session = call('Target.attachToTarget', targetId=tab, flatten=True)['sessionId']
+        call('Page.enable')
+        _, width, height, mobile = b.VIEWPORTS[0]
+        call('Emulation.setDeviceMetricsOverride', width=width, height=height, deviceScaleFactor=1, mobile=mobile)
+        call('Emulation.setFocusEmulationEnabled', enabled=True)
+        call('Page.addScriptToEvaluateOnNewDocument', source=IME_PREPARE)
+        browser.events = []
+        navigation = call('Page.navigate', url=url)
+        if navigation.get('errorText'):
+            return dict(status='error')
+        if not browser.wait('Page.loadEventFired', remaining()):
+            raise TimeoutError
+        drain(.6)
+        return observe_ime(call, drain)
+    finally:
+        if context:
+            try:
+                browser.call('Target.disposeBrowserContext', browserContextId=context, seconds=max(.01, end - time.monotonic()))
+            except Exception:
+                # disposeOnDetach also releases it when the check closes Chrome.
+                pass
+
+
+def describe_ime(item):
+    prefix = '  한글 조합(CDP 모의 시험, 실제 OS 한글 자판 제외): '
+    if item['status'] == 'interrupted':
+        prefix += '중단(입력 대상 변경), '
+    elif item['status'] != 'observed':
+        return prefix + dict(no_target='미실행(적합한 빈 칸 없음)', budget='미실행(시간 부족)',
+                             skipped='미실행(기존 검사 문제)',
+                             timeout='확인 미완료(시간 초과)', error='확인 미완료(실행 오류)')[item['status']]
+    if 'compositionstart' not in item:
+        return prefix.rstrip(', ')
+    return prefix + ('시작 %d회, 갱신 %d회, 끝 %d회, 조합 중 입력 %d회, 단계별 값 %s, 확정값 %s (관찰용)' %
+                     (item['compositionstart'], item['compositionupdate'], item['compositionend'], item['composingInputs'],
+                      ' → '.join('일치' if match else '불일치' for match in item['steps']),
+                      '미실행' if 'committed' not in item else '일치' if item['committed'] else '불일치'))

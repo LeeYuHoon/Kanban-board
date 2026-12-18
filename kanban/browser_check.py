@@ -161,6 +161,8 @@ def describe(report):
             lines += ['    %d. %s%s → %s%s' % (number, '(새로 연 화면) ' if click['fresh'] else '', clip(click['label'], 80), click['result'], ' · 캡처: ' + click['screenshot'] if click.get('screenshot') else '')
                       for number, click in enumerate(page['clicks'], 1)]
         from . import browser_keys, browser_links, browser_typing
+        if page.get('ime'):
+            lines.append(browser_typing.describe_ime(page['ime']))
         lines += browser_keys.describe(page) + browser_typing.describe(page) + browser_links.describe(page)
     if report.get('server_output'):
         lines += ['서버 출력:', report['server_output'][-2000:]]
@@ -183,10 +185,13 @@ def context(store, state):
     if any((page.get('keyboard') or {}).get('stops') for page in report['pages']):
         text += '키보드 결과는 데스크톱 크기에서 실제 키 입력으로 확인한 것입니다. 초점 표시는 초점이 있을 때와 없을 때의 화면을 비교했습니다. 누른 뒤의 Tab 순서는 새로 연 화면에서 그 요소를 누른 다음 이어서 Tab을 누른 결과입니다. 적힌 키보드 동작, Tab 순서, 초점 표시는 확인하지 못한 항목으로 보고하지 말고, 목표와 맞는지 판단하세요. '
     typed = any((page.get('typing') or {}).get('forms') for page in report['pages'])
+    ime = any((page.get('ime') or {}).get('status') in ('observed', 'interrupted') for page in report['pages'])
+    if any(page.get('ime') for page in report['pages']):
+        text += '한글 조합은 데스크톱 첫 화면의 빈 칸 한 곳에서만 시도하는 CDP 모의 시험입니다. 실제 OS 한글 자판은 확인하지 않았습니다. 화면별 실행 여부를 구분하고 확정값 불일치만으로 불합격 처리하지 마세요. '
     if typed:
         text += ('입력 결과는 페이지를 열면 보이는 칸과, 한 번 누르거나 고르거나 보낸 뒤 나타나는 칸에 실제로 글자를 적고 보낸 것입니다. 나타난 칸은 매번 새로 연 화면에서 다시 눌러 확인했습니다. 날짜와 목록은 값을 직접 골랐습니다. 무엇을 받고 막아야 하는지는 검사가 알지 못하니, 적힌 결과를 목표와 비교해 판단하세요. '
                  '적힌 입력, 경계값, 안내, 긴 글 결과는 확인하지 못한 항목으로 보고하지 마세요. 휴대폰 자판은 띄우지 않았으니 자판 종류는 적힌 type과 inputmode로 판단하세요. '
-                 '한글 조합 중의 동작과 붙여넣기는 실행하지 않았습니다. 여기에 적히지 않은 칸은 적어 보지 않은 것입니다. ')
+                 + ('' if ime else '한글 조합 중의 동작과 ') + '붙여넣기는 실행하지 않았습니다. 여기에 적히지 않은 칸은 적어 보지 않은 것입니다. ')
     if any((page.get('links') or {}).get('items') for page in report['pages']):
         text += '링크 결과는 실제로 눌러 옮겨 간 화면을 적은 것입니다. 적힌 이동과 돌아오기는 확인하지 못한 항목으로 보고하지 말고, 맞는 곳으로 가는지 판단하세요. '
     if any(page.get('clicks') for page in report['pages']):
@@ -194,7 +199,9 @@ def context(store, state):
         text += ('복사 권한 거부 모의 시험은 해당 버튼에만 NotAllowedError를 발생시켰습니다. 실제 OS 권한은 변경하지 않았습니다. '
                  if denied else '클립보드 권한 거부는 시험하지 않았습니다. ')
         return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
-                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. ' + ('' if typed else '글자 입력, ') + '끌어 놓기, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
+                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. ' + ('' if typed or ime else '글자 입력, ') + '끌어 놓기, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
+    if typed or ime:
+        return text + '외부 서비스는 실행하지 않았습니다.\n'
     return text + '클릭·입력 같은 조작과 외부 서비스는 이 검사에서 실행하지 않았습니다.\n'
 
 
@@ -250,13 +257,14 @@ def server_profile(copy, temporary, port, folders=()):
     return profile(copy, temporary, folders) + ' (allow network-bind %s) (allow network-inbound %s)' % (own, own)
 
 
-def browser_profile(temporary, port):
+def browser_profile(temporary, port, executable=None):
     own = quoted(temporary)
+    executable = executable or chrome()
     return ('(version 1) (allow default) (deny network*) '
             '(allow network* (local unix-socket %s)) (allow network-outbound (remote unix-socket %s)) ' % (own, own)
             + '(allow network-outbound (remote ip "localhost:%d")) ' % port
             + '(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/private/tmp") (subpath "/private/var/folders")) '
-            + '(allow file-read-data %s%s) ' % (own, ' ' + quoted(Path(chrome()).parents[2]) if chrome().startswith('/Users') else '')
+            + '(allow file-read-data %s%s) ' % (own, ' ' + quoted(Path(executable).parents[2]) if executable.startswith('/Users') else '')
             + '(deny file-write*) (allow file-write* %s (literal "/dev/null")) ' % own
             # A copy button under test must not replace what the user has on the clipboard.
             + '(deny mach-lookup (global-name "com.apple.pasteboard.1"))')
@@ -351,7 +359,7 @@ def end(process):
 # ---- Chrome ----
 
 class Chrome:
-    def __init__(self, temporary, port):
+    def __init__(self, temporary, port, *, executable=None):
         home = Path(temporary) / 'c'
         home.mkdir()
         self.number, self.buffer, self.events = 0, b'', []
@@ -362,7 +370,7 @@ class Chrome:
             reader, writer = os.dup(theirs_in), os.dup(theirs_out)
             os.dup2(reader, 3)
             os.dup2(writer, 4)
-        args = ['/usr/bin/sandbox-exec', '-p', browser_profile(home, port), chrome(), '--headless=new', '--remote-debugging-pipe',
+        args = ['/usr/bin/sandbox-exec', '-p', browser_profile(home, port, executable), executable or chrome(), '--headless=new', '--remote-debugging-pipe',
                 # Chrome cannot nest its own sandbox in sandbox-exec; the profile above contains the whole browser.
                 '--no-sandbox', '--user-data-dir=' + str(home / 'p'), '--no-first-run', '--no-default-browser-check', '--use-mock-keychain',
                 '--disable-gpu', '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-extensions',
@@ -641,6 +649,7 @@ def typing(browser, port, report, paths, out, own_server):
             continue
         left = deadline - time.monotonic()
         if left < 15:
+            page['ime'] = dict(status='budget')
             page['notes'].append('시간 제한으로 이 화면의 입력은 확인하지 않았습니다.')
             continue
         try:
@@ -648,11 +657,27 @@ def typing(browser, port, report, paths, out, own_server):
         except (TimeoutError, ValueError) as exc:
             if isinstance(exc, Environment):
                 raise
+            page['ime'] = dict(status='skipped')
             page['notes'].append('입력 확인을 마치지 못했습니다: ' + clip(str(exc), 200))
             continue
         page['problems'] += found.pop('problems')
         page['notes'] += found.pop('notes')
         page['typing'] = found
+
+    # Only use time left after all ordinary forms, including those on later pages.
+    for page in report['pages']:
+        if page['viewport'] != 'desktop':
+            continue
+        if page['problems']:
+            page['ime'] = dict(status='skipped')
+        elif 'typing' in page:
+            try:
+                page['ime'] = browser_typing.ime(browser, 'http://127.0.0.1:%d%s' % (port, page['path']), deadline)
+            except TimeoutError:
+                page['ime'] = dict(status='timeout')
+            except Exception:
+                # Optional probe. CDP exceptions may contain page text.
+                page['ime'] = dict(status='error')
 
 
 def links(browser, port, report, paths):
