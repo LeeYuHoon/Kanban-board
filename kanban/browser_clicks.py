@@ -26,9 +26,12 @@ PREPARE = r'''(()=>{
 const c={copied:[],changes:0,printed:0,invalid:0},keep=t=>{c.copied.push(String(t).slice(0,50000));};
 Object.defineProperty(window,'__kanbanCheck',{value:c});
 const board=navigator.clipboard;
+c.writes=0;c.denied=0;c.unhandled=0;
+const attempt=()=>{c.writes++;if(c.deny){c.denied++;throw new DOMException('Clipboard write denied','NotAllowedError');}};
+window.addEventListener('unhandledrejection',e=>{if(c.denied&&e.reason?.name==='NotAllowedError')c.unhandled++;});
 if(board)Object.defineProperties(board,{
-writeText:{value:async t=>{keep(t);}},readText:{value:async()=>c.copied.at(-1)||''},
-write:{value:async items=>{for(const i of items)keep(i.types.includes('text/plain')?await (await i.getType('text/plain')).text():'['+i.types.join(', ')+']');}}});
+writeText:{value:async t=>{attempt();keep(t);}},readText:{value:async()=>c.copied.at(-1)||''},
+write:{value:async items=>{attempt();for(const i of items)keep(i.types.includes('text/plain')?await (await i.getType('text/plain')).text():'['+i.types.join(', ')+']');}}});
 window.addEventListener('copy',e=>{const a=document.activeElement,own=a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)?a.value.slice(a.selectionStart,a.selectionEnd):'';
 const t=e.clipboardData?.getData('text/plain')||own||String(getSelection());if(t)keep(t);});
 window.addEventListener('invalid',()=>{c.invalid++;},true);
@@ -44,7 +47,11 @@ const text=e=>(e.getAttribute('aria-label')||(named(e)?e.labels?.[0]?.innerText|
 const path=e=>{const parts=[];for(;e&&e.nodeType===1&&e!==document.documentElement;e=e.parentElement){let n=1;for(let s=e;(s=s.previousElementSibling);)if(s.tagName===e.tagName)n++;parts.unshift(CSS.escape(e.tagName.toLowerCase())+':nth-of-type('+n+')');}return 'html>'+parts.join('>');};
 '''
 
-CONTROLS = '(()=>{' + COMMON + r'''
+DIALOG_OPENER = r'''const opensDialog=e=>e.matches('button,[role=button]')&&!(e.form&&e.type==='submit')&&
+ (e.matches('[aria-haspopup=dialog],[popovertarget]')||/열기|팝업|모달|open|show dialog/i.test(text(e)));
+'''
+
+CONTROLS = '(()=>{' + COMMON + DIALOG_OPENER + r'''
 const pick='button,summary,select,label,input[type=button],input[type=submit],input[type=reset],input[type=checkbox],input[type=radio],a[href^="#"],a:not([href])[onclick],[role=button],[role=tab],[role=menuitem],[role=switch],[role=checkbox],[role=radio],[onclick]';
 const found=[];
 for(const e of document.querySelectorAll(pick)){
@@ -54,7 +61,7 @@ if(e.tagName==='LABEL'&&!(e.control&&toggles(e.control)&&!seen(e.control)&&!e.co
 if(e.tagName==='SELECT'&&[...e.options].filter(o=>!o.disabled).length<2)continue;
 const role=e.getAttribute('role')||'',key=path(e);
 const own=key.slice(key.lastIndexOf('>')),place=key.slice(0,-own.length).replace(/:nth-of-type\(\d+\)/g,'');
-found.push({key,place,group:place+own,label:text(e),
+found.push({key,place,group:place+own,label:text(e),popup:opensDialog(e),
 kind:e.tagName==='SELECT'?'select':toggles(e)||e.tagName==='LABEL'||/^(switch|checkbox|radio)$/.test(role)?'check':role==='tab'?'tab':e.tagName==='SUMMARY'?'fold':e.tagName==='A'&&role!=='button'?'link':'button'});
 }
 return found;})()'''
@@ -72,7 +79,7 @@ CHOOSE = r'''(key=>{const e=document.querySelector(key),open=[...e.options].filt
 e.value=next.value;next.selected=true;for(const name of ['input','change'])e.dispatchEvent(new Event(name,{bubbles:true}));return next.text.trim().slice(0,80);})(%s)'''
 
 STATE = r'''(key=>{const c=window.__kanbanCheck||{copied:[],changes:0,printed:0,invalid:0},e=key&&document.querySelector(key),t=e?.tagName==='LABEL'?e.control:e;
-return {lines:(document.body?.innerText||'').slice(0,200000).split('\n').map(s=>s.trim()).filter(Boolean),changes:c.changes,copied:c.copied,printed:c.printed,invalid:c.invalid,
+return {lines:(document.body?.innerText||'').slice(0,200000).split('\n').map(s=>s.trim()).filter(Boolean),changes:c.changes,copied:c.copied,writes:c.writes||0,printed:c.printed,invalid:c.invalid,
 values:JSON.stringify([...document.querySelectorAll('input,select,textarea')].slice(0,500).map(i=>[i.value,i.checked])),view:[scrollX,scrollY,String(getSelection()).length].join(),
 checked:t&&(t.type==='checkbox'||t.type==='radio')?t.checked:null,url:location.href};})(%s)'''
 
@@ -243,11 +250,35 @@ def outcome(aim, before, after, events, origin):
     return ' · '.join(parts), new
 
 
+def denied_copy(page, item, entry):
+    """Repeat one known write on a fresh page. Never change Chrome or OS permissions."""
+    page.load()
+    match = next((c for c in page.run(CONTROLS) if c['key']==item['key'] and c['label']==entry['label']), None)
+    if not match:
+        return
+    page.run('window.__kanbanCheck.deny=true')
+    aim = page.press(item['key'])
+    if not aim or not aim['hit']:
+        return
+    denied, unhandled = page.run('[window.__kanbanCheck.denied,window.__kanbanCheck.unhandled]')
+    if not denied:
+        return
+    events = page.happened()
+    before = set(aim['before']['lines'])
+    new = [line for line in page.state(item['key'])['lines'] if line not in before]
+    feedback = ' / '.join(events['dialogs'] + new[:3])[:240] or '새 안내 문구 없음'
+    if unhandled or events['errors']:
+        feedback += ' · 처리되지 않은 오류 감지'
+    entry['clipboard_denied'] = feedback
+    entry['result'] += ' · 복사 권한 거부 모의 시험: ' + feedback
+
+
 def explore(browser, origin, path, out, index, own_server, seconds=SECONDS):
     """Press what can be pressed on one page. Returns the clicks with their problems and notes."""
     result = dict(clicks=[], left=0, problems=[], notes=[])
     deadline, page = time.monotonic() + seconds, Page(browser, origin, path)
     shots = 0
+    copy_target = None
     try:
         queue = [dict(item, via=[]) for item in page.run(CONTROLS)]
         known, alike = {item['key'] for item in queue}, collections.Counter()
@@ -264,6 +295,8 @@ def explore(browser, origin, path, out, index, own_server, seconds=SECONDS):
                 continue
             name = '%s %s' % (quoted(item['label'], 60), KIND[item['kind']])
             entry = dict(label=item['label'], kind=item['kind'], result='', fresh=False, screenshot=None)
+            if item.get('popup') and not item['via']:
+                entry['popup'] = True
             try:
                 aim = page.press(item['key'])
                 if not aim or not aim['hit']:
@@ -295,6 +328,9 @@ def explore(browser, origin, path, out, index, own_server, seconds=SECONDS):
                 break
             entry['result'], new = outcome(aim, aim['before'], after, events, origin)
             result['clicks'].append(entry)
+            if (not copy_target and not item['via'] and not events['moved']
+                    and after['writes'] > aim['before']['writes']):
+                copy_target = item, entry
             page.external = page.external or bool(events['external'])
             for text in dict.fromkeys(events['errors']):
                 if text in page.known:
@@ -331,6 +367,11 @@ def explore(browser, origin, path, out, index, own_server, seconds=SECONDS):
             fresh = [dict(found, via=item['via'] + [item['key']]) for found in page.run(CONTROLS) if found['key'] not in known]
             known.update(found['key'] for found in fresh)
             queue[:0] = fresh
+        if copy_target and time.monotonic()+4 < deadline:
+            try:
+                denied_copy(page, *copy_target)
+            except (ValueError, TimeoutError):
+                result['notes'].append('복사 권한 거부 모의 시험을 마치지 못했습니다.')
     finally:
         page.close()
     for key in ('problems', 'notes'):

@@ -2,6 +2,7 @@
 
 Uses account quota. Only a temporary two-file project is modified.
 With --review-defect the validator checks only positivity. The reviewer must catch the wrong sum.
+With --autonomous the product must assign the correction without help from this script.
 """
 import argparse
 import copy
@@ -19,8 +20,11 @@ from kanban.store import Store
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--review-defect',action='store_true')
-    review_defect=parser.parse_args().review_defect
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument('--review-defect',action='store_true')
+    mode.add_argument('--autonomous',action='store_true')
+    args=parser.parse_args()
+    review_defect=args.review_defect
     report={'actual_models':True,'integration_failure_observed':False}
     with tempfile.TemporaryDirectory(prefix='kanban-real-graph-') as temp:
         root=Path(temp);project=root/'project';project.mkdir()
@@ -32,20 +36,28 @@ def main():
         runner=r.Manager(store,Defaults());runner.configure({'parallelism':2});flows=w.Engine(store,runner);graphs=g.Engine(store,runner,flows)
         nodes=[dict(id=key,title='Node '+key,goal='Write '+str(value)+' followed by one newline to '+key+'.txt only.',files=[key+'.txt'],depends_on=[],validation=['python3','-c',"assert int(open('"+key+".txt').read())>0"]) for key,value in [('a',20),('b',21)]]
         check="assert int(open('a.txt').read())+int(open('b.txt').read())"+('>0' if review_defect else '==42')
+        if args.autonomous:check+=", 'b.txt: expected sum 42 with the fixed first value 20'"
         graph=graphs.create(dict(task_id=task['id'],nodes=nodes,validation=['python3','-c',check],max_parallel=2,max_replans=1,max_seconds=1800))
-        graphs.start(graph['id']);deadline=time.monotonic()+1500;last=None
+        graphs.start(graph['id'],autonomous=args.autonomous);deadline=time.monotonic()+1500;last=None
         try:
             while time.monotonic()<deadline:
                 state=g.detail(store,graph['id'])
                 for node in state['nodes']:
                     if not node['flow_id']:continue
                     flow=w.detail(store,node['flow_id'])
+                    if args.autonomous and flow['status'] not in (*w.ACTIVE,'awaiting_approval','applied'):
+                        report['blocked']=dict(node=node['id'],status=flow['status'],error=flow.get('error'))
+                        break
                     if flow['status']=='awaiting_plan':
                         plan=node['goal']+' Do not modify other files. Run the specified validation.'
                         if node.get('feedback'):plan+=' Latest correction overrides the initial value: '+node['feedback']
                         flows.plan(flow['id'],dict(revision=flow['plan_revision'],text=plan,approve=True))
                     elif flow['status'] in w.ACTIVE:flows.tick(flow['id'])
+                if report.get('blocked'):break
                 graphs.tick(graph['id']);state=g.detail(store,graph['id'])
+                if args.autonomous:
+                    report['integration_failure_observed']=[r['node'] for r in state.get('repairs',[])]==['b']
+                    if state['status']=='integration_failed':break
                 progress=(state['status'],tuple((n['id'],n['status']) for n in state['nodes']))
                 if progress!=last:print(json.dumps(dict(status=state['status'],nodes=progress[1],error=state.get('error'))),flush=True);last=progress
                 if state['status']=='integration_failed' and not report['integration_failure_observed']:
@@ -67,6 +79,7 @@ def main():
         finally:graphs.stop();flows.stop();runner.stop()
     report['passed']=report['status']=='applied' and report['content_valid'] and report['integration_failure_observed'] and report.get('original_unchanged_before_apply',False)
     filename='real-graph-review-defect.json' if review_defect else 'real-graph-check.json'
+    if args.autonomous:filename='real-graph-autonomous.json'
     output=Path(__file__).resolve().parents[1]/'.local'/filename
     output.write_text(json.dumps(report,indent=2))
     print(json.dumps({k:v for k,v in report.items() if k!='runs'}),flush=True)

@@ -10,7 +10,7 @@ import subprocess
 import threading
 import uuid
 
-from . import browser_check, collaboration as c, executions as runs
+from . import automation, browser_check, browser_followup, collaboration as c, executions as runs
 from .git_setup import UNTOUCHED
 from .store import now
 from .workspace_artifacts import TEST_SETTINGS, capture, protected_tests, protected_rules, answers, patch_bytes, settled
@@ -182,7 +182,10 @@ def detail(store,identifier):
 
 def listing(store,task_id):
     c.identifier(task_id)
-    with store.connect() as db:return [json.loads(r['document']) for r in db.execute('SELECT document FROM workspace_flows WHERE task_id=? ORDER BY updated_at DESC LIMIT 30',(task_id,))]
+    with store.connect() as db:
+        states=[json.loads(r['document']) for r in db.execute('SELECT document FROM workspace_flows WHERE task_id=? ORDER BY updated_at DESC LIMIT 30',(task_id,))]
+    automation.usage(store,states)
+    return states
 
 
 class Engine:
@@ -194,12 +197,26 @@ class Engine:
             rows=list(db.execute("SELECT document FROM workspace_flows WHERE status IN ('running','waiting_capacity','applying')"))
             for row in rows:
                 state=json.loads(row['document'])
+                if state.get('scheduled'):continue
                 if state.get('pending_run') and not state.get('current_run'):
                     previous=db.execute('SELECT id FROM workspace_runs WHERE id=? AND flow_id=?',(state['pending_run'],state['id'])).fetchone()
                     if previous:
                         state['current_run']=previous['id'];state['pending_run']=None
                         if not state['root_run']:state['root_run']=previous['id']
                         state['attempts'].append({'stage':state['stage'],'run_id':previous['id']})
+                # Only the runner can establish that the old worker released its slot.
+                # An interrupted write, graph child or application always needs human review.
+                if (automation.automatic(state) and state['status']=='running'
+                        and state.get('current_run') and state['stage'] in ('plan','test','review')
+                        and not state.get('parallel_group') and not state['automation'].get('recovered')):
+                    interrupted=db.execute("""SELECT 1 FROM workspace_runs r
+                        JOIN collaboration_tasks t ON t.id=r.task_id JOIN boards b ON t.board_id=b.id
+                        WHERE r.id=? AND r.flow_id=? AND r.status='interrupted' AND r.write_allowed=0
+                        AND b.origin!='internal' AND t.archived=0 AND t.revision=?""",
+                        (state['current_run'],state['id'],state['revision'])).fetchone()
+                    if interrupted:
+                        self._save(state,db)
+                        continue
                 state['status']='needs_review' if state['status']=='applying' else 'paused'
                 state['error']='서버가 종료되었습니다. 상태를 확인한 뒤 직접 재개하세요.';self._save(state,db)
 
@@ -216,7 +233,7 @@ class Engine:
         return state
 
     def create(self,task_id,data):
-        if not {'id','revision','validation','max_retries'}<=set(data) or set(data)-{'id','revision','validation','max_retries','plan_gate','max_seconds','max_runs','preparation','browser'}:raise ValueError('자동 협업 요청을 확인하세요.')
+        if not {'id','revision','validation','max_retries'}<=set(data) or set(data)-{'id','revision','validation','max_retries','plan_gate','max_seconds','max_runs','preparation','browser','automation'}:raise ValueError('자동 협업 요청을 확인하세요.')
         if data.get('plan_gate',True) is not True:raise ValueError('계획 확인은 생략할 수 없습니다.')
         if type(data.get('preparation',False)) is not bool:raise ValueError('작업 준비 설정을 확인하세요.')
         identifier=c.identifier(data['id']);arguments(data['validation'])
@@ -230,6 +247,7 @@ class Engine:
         if type(data['max_retries']) is not int or not 0<=data['max_retries']<=2:raise ValueError('자동 수정 횟수는 0~2회로 지정하세요.')
         task=c.detail(self.store,task_id)
         if task['archived'] or task['revision']!=c.revision(data['revision']):raise c.Conflict('협업이 변경되었습니다.')
+        options=automation.configure(self.store,task,data['automation']) if 'automation' in data else None
         request=json.dumps(data,sort_keys=True)
         with self.lock,self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -240,6 +258,9 @@ class Engine:
             if db.execute("SELECT 1 FROM workspace_flows WHERE task_id=? AND status NOT IN ('cancelled','applied','failed')",(task_id,)).fetchone():raise c.Conflict('진행 중인 자동 협업을 먼저 종료하세요.')
             if db.execute("SELECT 1 FROM workspace_runs WHERE task_id=? AND status IN ('preparing','running','stopping')",(task_id,)).fetchone():raise c.Conflict('직접 실행을 먼저 종료하세요.')
             state=dict(max_seconds=max_seconds,max_runs=max_runs,failure_fingerprints=[],id=identifier,task_id=task_id,revision=task['revision'],roles=task['roles'],goal=task['goal'],stage='preparation' if data.get('preparation') else 'plan',status='running',validation=data['validation'],max_retries=data['max_retries'],retries=0,current_run=None,parent=None,root_run=None,attempts=[],error=None,feedback='',plan_gate=True,plan_revision=0,plan_versions=[],created_at=now(),updated_at=now())
+            if options:
+                state['automation']=options
+                if options.get('start_at'):state.update(status='waiting_capacity',scheduled=True)
             if browser:state['browser_check']=browser
             db.execute('INSERT INTO workspace_flows VALUES (?,?,?,?,?,?)',(identifier,task_id,state['status'],json.dumps(state,ensure_ascii=False),request,state['updated_at']))
         return state
@@ -256,7 +277,9 @@ class Engine:
             # The planning AI doubles as PM: it sees where this task sits in the project plan.
             from .project_manager import context as pm_context
             with self.store.connect() as db:text+=pm_context(db,state['task_id'])
-        if state['stage']=='plan':text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. 사용자가 확인한 계획만 구현합니다.\n'
+        if state['stage']=='plan':
+            text+='구현하지 말고 작업 계획을 작성하세요. 작업 범위, 순서, 단계별 완료 조건, 검증 방법을 짧게 정리하세요. '
+            text+=('이 계획은 자동 승인됩니다. 주어진 목표와 허용 범위를 지키세요.\n' if automation.automatic(state) else '사용자가 확인한 계획만 구현합니다.\n')
         if state['stage']=='review':text+='테스트 결과와 목표 충족 여부를 확인하세요. 검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage']=='test' and len(c.members(state['roles']['test']))<=1:text+='검증 명령 결과와 테스트 누락·회귀를 확인하세요. 테스트·검수 결과를 JSON 하나로 답하세요: '+FORMAT
         if state['stage'] in ('test','review'):text+=(NO_TESTS_TEXT if validation_result(state)=='empty' else '')+facts_text(self.store,state)+browser_check.context(self.store,state)+confirmed_text(state)+notes_text(state)
@@ -266,7 +289,8 @@ class Engine:
         if state.get('plan'):text+='설계 기록:\n'+state['plan']+'\n'
         if state.get('feedback'):text+='직전 검증·검수 결과:\n'+state['feedback'][-12000:]+'\n'
         if state['stage'] in ('preparation','plan','code'):text+=TEST_FILES_TEXT  # last, so it also corrects an approved plan
-        return text
+        if state['stage'] in ('test','review'):text+=browser_followup.context(state)
+        return text+automation.context(state)
 
     def _launch(self,state):
         if state['stage']=='preparation' and 'tool_candidates' not in state:
@@ -277,7 +301,7 @@ class Engine:
         role='plan' if stage=='preparation' else 'test' if stage in ('validate','browser') else stage
         data=dict(id=identifier,role=role,revision=state['revision'],mode='worktree',assignment=state['roles'][role])
         if state.get('parent'):data['parent']=state['parent']
-        run=self.runner.start(state['task_id'],data,flow_id=state['id'],write_allowed=stage=='code',context=self._context(state),validation_args=state['validation'] if stage=='validate' else state['browser_check'] if stage=='browser' else None)
+        run=self.runner.start(state['task_id'],data,flow_id=state['id'],write_allowed=stage=='code',context=self._context(state),validation_args=state['validation'] if stage=='validate' else browser_followup.settings(state) if stage=='browser' else None)
         state.update(current_run=run['id'],pending_run=None,status='running',error=None)
         if not state['root_run']:state['root_run']=run['id']
         entry={'stage':stage,'run_id':run['id']}
@@ -298,6 +322,9 @@ class Engine:
         elif state['retries']<state['max_retries']:
             state.update(stage='code',current_run=None,retries=state['retries']+1,status='running',error='검증 실패로 한 번 더 수정합니다.')
         else:state.update(status='paused',restart_code=True,error='검증·검수를 통과하지 못했습니다. 출력과 작업본을 확인하세요.')
+        if state.get('automation'):
+            automation.event(state,'자동 수정 '+str(state['retries'])+'회 · '+state['error'])
+            automation.manual_gate(state)
         if state['status']=='paused' and state['stage'] in ('test','review'):self.hold_rejection(state,json.loads(feedback))
         self._save(state)
 
@@ -309,6 +336,16 @@ class Engine:
         with self.lock:
             state=detail(self.store,identifier)
             if state['status'] not in ACTIVE:return
+            if state.get('scheduled'):
+                if datetime.now(timezone.utc).timestamp()<state['automation']['start_at']:return
+                task=c.detail(self.store,state['task_id'])
+                state.pop('scheduled')
+                if task['archived'] or task['revision']!=state['revision']:
+                    state.update(status='failed',error='예약 후 작업이 변경되었습니다. 다시 예약하세요.')
+                    self._save(state);return
+                automation.event(state,'예약 시각 도달 · 실행 시작')
+                state.update(status='running')
+                self._save(state)
             with self.store.connect() as db:budget_runs=db.execute('SELECT created_at,finished_at FROM workspace_runs WHERE flow_id=?',(identifier,)).fetchall()
             elapsed=busy_seconds(budget_runs)
             if elapsed>=state.get('max_seconds',1800) or (not state['current_run'] and not state.get('parallel_group') and len(budget_runs)>=state.get('max_runs',12)):
@@ -336,6 +373,13 @@ class Engine:
             # A completed record can precede the supervisor releasing its workspace lock.
             if run['id'] in self.runner.children:return
             if run['status']=='succeeded' or workspace_ready(run):state['parent']=run['id']
+            if browser_followup.pending(state):
+                if run['status']=='succeeded' and capture(run['workspace'])['digest']!=state['verified_digest']:
+                    state.update(status='paused',restart_code=True,error='추가 검증 중 코드가 변경되었습니다. 다시 검증하세요.')
+                    state['followup']['finished_at']=now()
+                    self._save(state);return
+                browser_followup.finish(self,state,run,browser_check.load(self.store,run['id']))
+                return
             if run['status']!='succeeded':
                 if state['stage']=='browser':
                     report=browser_check.load(self.store,run['id'])
@@ -350,6 +394,8 @@ class Engine:
                         self._save(state);return
                     state['validation_result']=dict(result='fail',digest=state['verified_digest'],run_id=run['id'])
                     self._retry(state,command_output(self.store,run['id']) or run.get('error') or '');return
+                if automation.recover(state,run):
+                    self._save(state);return
                 state.update(status='needs_model' if run.get('failure_kind') in ('quota','rate_limit') else 'paused',error=run.get('error') or 'AI 실행이 완료되지 않았습니다. 담당을 선택해 이어받을 수 있습니다.')
                 self._save(state);return
             snapshot=capture(run['workspace'])
@@ -370,7 +416,9 @@ class Engine:
                 if brief['question_details'] and not state.get('answers'):
                     # The AI asked for decisions: wait for the user's answers before designing.
                     state.update(stage='plan',current_run=None,status='paused',questions_pending=True,error='AI가 설계 전에 확인을 요청한 질문이 있습니다. 답변한 뒤 진행하세요.');self._save(state);return
-                state.update(stage='plan',current_run=None,error=None);self._save(state);return
+                state.update(stage='plan',current_run=None,error=None)
+                automation.manual_gate(state)
+                self._save(state);return
             if state['stage']=='plan':
                 state['baseline']=protected_tests(snapshot);state['plan']=answers(self.store,run['id'],12000)
                 from .policies import snapshot as pinned_policy
@@ -378,6 +426,10 @@ class Engine:
                 if state.get('plan_gate'):
                     state.update(status='awaiting_plan',plan_revision=state.get('plan_revision',0)+1,plan_digest=snapshot['digest'],error=None)
                     state['plan_versions'].append({'revision':state['plan_revision'],'text':state['plan'],'source':'ai','created_at':now()})
+                    if automation.automatic(state) and state['plan'].strip():
+                        state.update(status='running',stage='code',current_run=None,approved_plan_revision=state['plan_revision'])
+                        state['plan_versions'][-1]['source']='automatic'
+                        automation.event(state,'설계 자동 승인 · 작업본에서 구현 시작')
                     self._save(state);return
             elif state['stage']=='code':
                 touched=sorted(k for k,v in state['baseline'].items() if snapshot['files'].get(k)!=v)
@@ -417,6 +469,7 @@ class Engine:
                 following=STAGES[STAGES.index(state['stage'])+1]
                 if following=='browser' and not state.get('browser_check'):following='test'
                 state.update(stage=following,current_run=None,error=None)
+                automation.manual_gate(state)
             self._save(state)
 
     def _verdict(self,state,run):
@@ -439,7 +492,9 @@ class Engine:
         return ''
 
     def await_check(self,state,result):
-        """No defect was found, but the AI could not check everything: wait for the user instead of re-implementing."""
+        """One bounded evidence pass before asking the user. Never approve on their behalf."""
+        if browser_followup.schedule(self,state,result):
+            self._save(state);return
         state['unverified_pending']=dict(id=uuid.uuid4().hex,stage=state['stage'],digest=state['verified_digest'],result=result,created_at=now())
         state.update(status='paused',current_run=None,error=('남은 지적을 그대로 두기로 했습니다. ' if result.get('accepted_by_user') else '결함은 찾지 못했지만 ')+'AI가 확인하지 못한 항목이 '+str(len(result['unverified']))+'개 있습니다. 직접 확인한 결과를 알려 주세요.')
         self._save(state)
@@ -449,6 +504,7 @@ class Engine:
             state=detail(self.store,identifier)
             if state['status'] in ('applied','cancelled'):return state
             if state['status'] in ('applying','needs_review'):raise ValueError('반영 상태를 직접 확인하세요.')
+            if cancel:state.pop('scheduled',None)
             state.update(status='cancelled' if cancel else 'paused',error='사용자가 중단했습니다.')
             self._save(state)
             from .parallel_reviews import stop
@@ -699,12 +755,20 @@ class Engine:
         if capture(run['workspace'])['digest']!=snapshot['digest']:raise c.Conflict('비교 중 작업본이 변경되었습니다. 다시 확인하세요.')
         return {'patch':patch.decode('utf-8','replace'),'digest':snapshot['digest'],'workspace':run['workspace']}
 
+    def control(self,identifier,action,data):
+        with self.lock:
+            state=detail(self.store,identifier)
+            if action=='undo':return automation.undo(self,state,data)
+            automation.check_criteria(state,data)
+            return self._save(state)
+
     def apply(self,identifier,data):
         if set(data)!={'digest'}:raise ValueError('확인한 변경 내용의 검증값이 필요합니다.')
         with self.lock:
             state=detail(self.store,identifier)
             if state['status']=='applied':return state
             if state['status']!='awaiting_approval':raise ValueError('검증·검수 완료 후 반영할 수 있습니다.')
+            if not automation.ready(state):raise c.Conflict('모든 완료 조건의 검증 여부를 확인하세요.')
             run=runs.detail(self.store,state['parent']);project=Path(run['project'])
             lockfile=self.store.path.parent/('apply-'+hashlib.sha256(str(project).encode()).hexdigest()+'.lock')
             fd=os.open(lockfile,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
@@ -727,6 +791,9 @@ class Engine:
                 try:result=subprocess.run(command+[str(artifact.resolve())],capture_output=True,timeout=30)
                 except (OSError,subprocess.TimeoutExpired):
                     state.update(status='needs_review',error='반영 완료 여부를 확인하지 못했습니다. 원본과 보관된 패치를 확인하세요.');return self._save(state)
+                if result.returncode==0:
+                    state['applied_sha256']=hashlib.sha256(patch).hexdigest()
+                    state['applied_tree']=runs.git(project,'write-tree')
                 state.update(status='applied' if result.returncode==0 else 'needs_review',error=None if result.returncode==0 else '반영에 실패했습니다. 원본 상태와 보관된 패치를 확인하세요.')
                 return self._save(state)
             finally:os.close(fd)
@@ -757,5 +824,6 @@ class Engine:
         if self.thread.is_alive():self.thread.join(timeout=5)
         with self.store.connect() as db:ids=[r['id'] for r in db.execute("SELECT id FROM workspace_flows WHERE status IN ('running','waiting_capacity')")]
         for identifier in ids:
-            try:self.pause(identifier)
+            try:
+                if not detail(self.store,identifier).get('scheduled'):self.pause(identifier)
             except Exception:pass  # startup recovery pauses anything left active

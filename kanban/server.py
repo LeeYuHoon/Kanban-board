@@ -28,6 +28,7 @@ ASSETS = {
           '/workspace.css': ('workspace.css', 'text/css'),
           '/workspace-stage.js': ('workspace-stage.js', 'text/javascript'),
           '/workspace-stage.css': ('workspace-stage.css', 'text/css'),
+          '/workspace-controls.js': ('workspace-controls.js', 'text/javascript'),
           '/workspace-automation.js': ('workspace-automation.js', 'text/javascript'),
           '/workspace-images.js': ('workspace-images.js', 'text/javascript'),
           '/workspace-execution.js': ('workspace-execution.js', 'text/javascript'),
@@ -314,9 +315,11 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                     elif path == '/api/execution/graph-action' and graphs:
                         action=data.get('action')
                         if set(data)=={'id','action'} and action=='start':value=graphs.start(data['id'])
+                        elif set(data)=={'id','action','autonomous'} and action=='start':value=graphs.start(data['id'],data['autonomous'])
                         elif set(data)=={'id','action'} and action in ('pause','cancel'):value=graphs.pause(data['id'],cancel=action=='cancel')
                         elif set(data)=={'id','action','result'} and action=='settle':value=graphs.settle(data['id'],data['result'])
                         elif set(data)=={'id','action','node','feedback'} and action=='reassign':value=graphs.reassign(data['id'],data['node'],data['feedback'])
+                        elif set(data)=={'id','action','digest'} and action=='undo':value=graphs.undo(data['id'],data['digest'])
                         elif set(data)=={'id','action','digest'} and action=='apply':value=graphs.apply(data['id'],data['digest'])
                         else:raise ValueError('분업 동작을 확인하세요.')
                     elif path == '/api/execution/terminal-start' and set(data)=={'task_id','owner'}:
@@ -403,6 +406,9 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         value=gateway._call(path.rsplit('/',1)[-1],'execution-configure',settings=data)
                     elif path.startswith('/api/execution/remote-projects/') and gateway and not data:
                         value=gateway.refresh_projects(path.rsplit('/',1)[-1])
+                    elif path.startswith('/api/execution/project-memory/') and flows:
+                        from .automation import memory
+                        value=memory(store,path.rsplit('/',1)[-1],data)
                     elif path.startswith('/api/execution/flows/') and flows:
                         value=router.create_flow(path.rsplit('/',1)[-1],data)
                     elif path.startswith('/api/execution/flow-action/') and flows:

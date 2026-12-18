@@ -143,6 +143,8 @@ def main(db_path, run_id, lock_fd, *workspace_locks):
             return
         if not isinstance(value, dict):
             return
+        if (run['tool'], value.get('type')) in (('codex','turn.completed'), ('claude','result')):
+            runs.record_usage(store,run_id,value.get('usage'))
         if run['tool'] in ('codex','ollama','validator'):
             if value.get('type') == 'thread.started':
                 session_id = value.get('thread_id')

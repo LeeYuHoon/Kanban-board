@@ -10,6 +10,7 @@ pressing a control or a key, see browser_clicks and browser_keys), or an empty s
 """
 import base64
 import functools
+import tarfile
 import http.client
 import http.server
 import json
@@ -40,7 +41,7 @@ CLICK_SECONDS = 120   # for pressing controls on all pages together
 KEY_SECONDS = 130     # for using all pages with the keyboard together
 LINK_SECONDS = 90     # for following the links of all pages together
 TYPE_SECONDS = 200    # for filling in the forms of all pages together
-SHOT = re.compile(r'[0-9]-(desktop|mobile|click-[0-9]|typed-[0-9])\.jpg')
+SHOT = re.compile(r'[0-9]-(desktop|mobile|before-desktop|before-mobile|click-[0-9]|typed-[0-9])\.jpg')
 
 
 class Environment(ValueError):
@@ -52,15 +53,28 @@ def chrome():
     return next((path for path in ((chosen,) if chosen else CHROME) if os.access(path, os.X_OK)), None)
 
 
-def config(value):
+def config(value, *, internal=False):
     """Validated {'paths': [...], 'command': None | [...]}, or None when the check is off.
 
     Controls are pressed too unless 'clicks' is False; it is only kept when it is, so older settings stay valid.
     """
     if value is None:
         return None
-    if not isinstance(value, dict) or set(value) - {'clicks'} != {'paths', 'command'} or not isinstance(value['paths'], list) or type(value.get('clicks', True)) is not bool:
+    if internal and isinstance(value,dict) and 'followup' in value:
+        clean=config({k:v for k,v in value.items() if k!='followup'})
+        if not clean['paths'] or not clean.get('clicks',True):
+            raise ValueError('추가 확인 대상이 없습니다.')
+        from .browser_scenarios import TITLES
+        plan = value['followup']
+        if plan!='folds' and (not isinstance(plan,dict) or set(plan)!=set(clean['paths']) or
+                any(not isinstance(v,list) or not v or any(not isinstance(k,str) or k not in TITLES for k in v)
+                    or len(set(v))!=len(v) for v in plan.values())):
+            raise ValueError('추가 확인 동작을 확인하세요.')
+        return dict(clean,followup=plan)
+    if not isinstance(value, dict) or set(value) - {'clicks','compare'} != {'paths', 'command'} or not isinstance(value['paths'], list) or type(value.get('clicks', True)) is not bool:
         raise ValueError('브라우저 확인 설정을 확인하세요.')
+    if type(value.get('compare',False)) is not bool:
+        raise ValueError('화면 비교 설정을 확인하세요.')
     paths = value['paths']
     if len(paths) > MAX_PAGES:
         raise ValueError('브라우저로 확인할 주소는 최대 %d개입니다.' % MAX_PAGES)
@@ -73,7 +87,7 @@ def config(value):
         if isinstance(command, list) and command and command[0] in ('gradle', './gradlew'):
             raise ValueError('Gradle 서버는 브라우저 확인을 지원하지 않습니다.')
         command = arguments(command)
-    return dict(paths=list(dict.fromkeys(paths)), command=command, **({} if value.get('clicks', True) else {'clicks': False}))
+    return dict(paths=list(dict.fromkeys(paths)), command=command, **({'compare':True} if value.get('compare') else {}), **({} if value.get('clicks', True) else {'clicks': False}))
 
 
 def require():
@@ -125,6 +139,8 @@ def images(store, run):
 
 def describe(report):
     """The report as the text the AI and the user's log receive."""
+    if 'observations' in report:
+        return 'Chrome 추가 검증 ' + json.dumps(report['observations'], ensure_ascii=False)
     if report.get('skipped'):
         return '브라우저 확인: ' + report['skipped']
     lines = ['브라우저 확인: 실제 Chrome에서 %d개 화면을 열었습니다. 외부 인터넷은 차단된 상태입니다.' % len(report['pages'])]
@@ -174,8 +190,11 @@ def context(store, state):
     if any((page.get('links') or {}).get('items') for page in report['pages']):
         text += '링크 결과는 실제로 눌러 옮겨 간 화면을 적은 것입니다. 적힌 이동과 돌아오기는 확인하지 못한 항목으로 보고하지 말고, 맞는 곳으로 가는지 판단하세요. '
     if any(page.get('clicks') for page in report['pages']):
+        denied = any('clipboard_denied' in click for page in report['pages'] for click in page.get('clicks',[]))
+        text += ('복사 권한 거부 모의 시험은 해당 버튼에만 NotAllowedError를 발생시켰습니다. 실제 OS 권한은 변경하지 않았습니다. '
+                 if denied else '클립보드 권한 거부는 시험하지 않았습니다. ')
         return text + ('위 클릭은 실제 마우스 입력으로 실행한 결과입니다. 적힌 동작과 복사 내용이 목표와 맞는지 판단하고, 확인된 동작은 확인하지 못한 항목으로 보고하지 마세요. '
-                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. ' + ('' if typed else '글자 입력, ') + '끌어 놓기, 클립보드 권한이 거부된 경우, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
+                       '복사는 실제 클립보드 대신 페이지 안에 기록했습니다. ' + ('' if typed else '글자 입력, ') + '끌어 놓기, 휴대폰 크기에서의 클릭, 외부 서비스는 실행하지 않았습니다.\n')
     return text + '클릭·입력 같은 조작과 외부 서비스는 이 검사에서 실행하지 않았습니다.\n'
 
 
@@ -659,6 +678,49 @@ def links(browser, port, report, paths):
         page['links'] = found
 
 
+def before_screens(workspace, base, settings, report, out):
+    """Render the same URLs from the baseline in a separate, disposable sandbox."""
+    if not base or not re.fullmatch(r'[0-9a-f]{40,64}',base):
+        raise Environment('기준 커밋이 없습니다.')
+    with tempfile.TemporaryDirectory(prefix='kbb-') as temporary:
+        temporary = os.path.realpath(temporary)
+        root = Path(temporary) / 'baseline'
+        root.mkdir()
+        with tempfile.TemporaryFile() as stream:
+            subprocess.run(['git','-C',str(workspace),'archive','--format=tar',base],
+                           stdout=stream,stderr=subprocess.PIPE,check=True,timeout=20)
+            if stream.tell() > 48*1024*1024:
+                raise Environment('비교할 원본이 너무 큽니다.')
+            stream.seek(0)
+            with tarfile.open(fileobj=stream,mode='r:') as archive:
+                for entry in archive:
+                    path = root / entry.name
+                    if not entry.isfile() or not path.resolve().is_relative_to(root):
+                        continue
+                    path.parent.mkdir(parents=True,exist_ok=True)
+                    with archive.extractfile(entry) as src, path.open('xb') as dst:
+                        shutil.copyfileobj(src,dst)
+        server = Server(root, settings, temporary)
+        browser = None
+        try:
+            if server.ready():
+                raise Environment('변경 전 서버를 시작하지 못했습니다.')
+            browser = Chrome(temporary, server.port)
+            origin = 'http://127.0.0.1:%d' % server.port
+            for i,page in enumerate(report['pages']):
+                viewport = next(v for v in VIEWPORTS if v[0] == page['viewport'])
+                target = out / ('%d-before-%s.jpg' % (i//len(VIEWPORTS),viewport[0]))
+                old = inspect(browser,origin,page['path'],viewport,target)
+                if old['screenshot'] and not old['problems']:
+                    page['before'] = target.name
+                else:
+                    page['before_note'] = '변경 전 화면을 확인하지 못했습니다. ' + ' '.join(old['problems'])[:200]
+        finally:
+            if browser:
+                browser.close()
+            server.close()
+
+
 def check(workspace, base, settings, out):
     """Run the whole check and save report.json with the captures in `out`."""
     if not chrome():
@@ -683,15 +745,19 @@ def check(workspace, base, settings, out):
                 report['pages'] = [dict(path=paths[0], viewport='desktop', width=1440, title='', problems=[stopped], notes=[], screenshot=None)]
             else:
                 browser = Chrome(temporary, server.port)
-                for index, path in enumerate(paths):
-                    for viewport in VIEWPORTS:
-                        report['pages'].append(inspect(browser, 'http://127.0.0.1:%d' % server.port, path, viewport, out / ('%d-%s.jpg' % (index, viewport[0]))))
-                if settings.get('clicks', True):
-                    press(browser, server.port, report, paths, out, bool(settings['command']))
-                keys(browser, server.port, report, paths, bool(settings['command']), settings.get('clicks', True))
-                if settings.get('clicks', True):
-                    typing(browser, server.port, report, paths, out, bool(settings['command']))
-                    links(browser, server.port, report, paths)
+                if settings.get('followup'):
+                    from .browser_followup import collect
+                    report['observations']=collect(browser,server.port,paths,settings['followup'])
+                else:
+                    for index, path in enumerate(paths):
+                        for viewport in VIEWPORTS:
+                            report['pages'].append(inspect(browser, 'http://127.0.0.1:%d' % server.port, path, viewport, out / ('%d-%s.jpg' % (index, viewport[0]))))
+                    if settings.get('clicks', True):
+                        press(browser, server.port, report, paths, out, bool(settings['command']))
+                    keys(browser, server.port, report, paths, bool(settings['command']), settings.get('clicks', True))
+                    if settings.get('clicks', True):
+                        typing(browser, server.port, report, paths, out, bool(settings['command']))
+                        links(browser, server.port, report, paths)
             report['server_output'] = server.output()
         finally:
             if browser:
@@ -700,6 +766,13 @@ def check(workspace, base, settings, out):
                 server.close()
             shutil.rmtree(temporary, ignore_errors=True)
         report['passed'] = not any(page['problems'] for page in report['pages'])
+        if settings.get('compare') and any(page.get('screenshot') for page in report['pages']):
+            try:
+                before_screens(workspace,base,settings,report,out)
+            except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError, StopIteration) as exc:
+                for page in report['pages']:
+                    if not page.get('before'):
+                        page['before_note']='변경 전 화면을 확인하지 못했습니다. '+str(exc)[:160]
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
     (out / 'report.json').write_text(json.dumps(report, ensure_ascii=False), encoding='utf-8')
     return report
@@ -711,7 +784,7 @@ def emit(value):
 
 def main(settings, base, out):
     signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
-    report = check(Path.cwd(), base, config(json.loads(settings)), out)
+    report = check(Path.cwd(), base, config(json.loads(settings),internal=True), out)
     emit({'type': 'item.completed', 'item': {'type': 'command_output', 'text': describe(report)}})
     emit({'type': 'turn.completed'} if report['passed'] else {'type': 'turn.failed', 'error': {'message': '브라우저 확인에서 문제를 찾았습니다.'}})
     return 0 if report['passed'] else 1
