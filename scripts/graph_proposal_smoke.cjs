@@ -68,6 +68,8 @@ assert.ok((await access).ok());
 await page.goto(taskURL());await page.waitForFunction(()=>document.querySelector('#execution-access')?.textContent.includes('시작·중단'));
 await page.waitForFunction(()=>!document.querySelector('#flow-start').disabled);
 await page.locator('#flow-preset').selectOption('custom');await page.locator('#flow-validation').fill('["python3","-m","unittest","test_app"]');
+await page.locator('#flow-browser-on').check();
+await page.locator('[name="browser-paths"]:visible').fill('/index.html');
 await page.locator('#flow-start').click();await page.waitForFunction(()=>document.querySelector('#task-status')?.textContent==='계획 확인 필요',{},{timeout:30000});
 // Proposal: overlapping-free scopes become three sub-tasks; Frontend waits for Backend.
 await page.locator('.tabs [data-tab=graph]').click();await page.locator('#graph-propose').click();await page.waitForFunction(()=>document.querySelectorAll('.graph-proposal-nodes li').length===3);
@@ -80,6 +82,8 @@ await page.setViewportSize({width:1440,height:1100});
 await page.locator('#graph-proposal').screenshot({path:path.join(out,'graph-proposal.png')});
 await page.locator('[data-proposal-save]').click();await page.waitForFunction(()=>document.querySelector('#graph-list [data-graph]'));
 const graphs=(await (await context.request.get(base+'/api/execution/graphs?task='+taskId)).json()).graphs;
+assert.deepEqual(graphs[0].browser.paths,['/index.html']);
+assert.match(await page.locator('#graph-list').textContent(),/Google Chrome · 검사 예정 · \/index.html/);
 assert.equal(graphs.length,1);assert.equal(graphs[0].status,'ready');assert.equal(graphs[0].max_parallel,2);
 assert.deepEqual(graphs[0].nodes.map(n=>n.files[0]),['app.py','label.txt','notes.md']);
 assert.deepEqual(graphs[0].nodes[1].depends_on,[graphs[0].nodes[0].id]);

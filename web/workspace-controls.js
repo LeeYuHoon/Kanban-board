@@ -9,6 +9,17 @@ const WorkspaceControls = (() => {
   night:'계획을 자동 승인하고 설정한 실행 한도 안에서 진행합니다. 작업 결과를 요약하여 보관하며 원본 반영은 직접 합니다.'
  };
  const roles={plan:'설계',code:'구현',test:'테스트',review:'검수'};
+ // Pure view of the isolated Google Chrome run output. Display only: it never changes approval state.
+ // No inline style (blocked by style-src 'self'); .feedback-text keeps line breaks and wraps long runs.
+ function chromeSuiteView(state,esc){
+  const result=state?.validation_result,text=result?.chrome_suite;
+  if(typeof text!=='string'||!text.trim())return '';
+  const current=Boolean(result.digest)&&Boolean(state.verified_digest)&&result.digest===state.verified_digest;
+  const label='Google Chrome 격리 시험'+(current?'':' · 이전 코드의 기록 (현재 검증 아님)');
+  return '<details class="chrome-suite'+(current?'':' stale')+'"><summary>'+esc(label)+'</summary>'+
+   (current?'':'<p class="hint">'+esc('이후 코드가 바뀌어 이 기록은 현재 코드의 검증 결과가 아닙니다.')+'</p>')+
+   '<pre class="feedback-text">'+esc(text)+'</pre></details>';
+ }
  function mount({q,task,esc,api,act,getState,changed}){
   const setup=q('#flow-setup');
   setup.insertAdjacentHTML('beforeend',`
@@ -99,6 +110,7 @@ const WorkspaceControls = (() => {
     (state.undone_at?'<p>원본 반영을 되돌렸습니다.</p>':'')+
     (events.length?'<ul>'+events.join('')+'</ul>':'')+
     (observed?'<h4>Chrome 추가 검증'+(extra.digest!==state.verified_digest?' (이후 코드가 바뀜)':'')+'</h4>'+observed:'')+
+    chromeSuiteView(state,esc)+
     (items.length?'<p>완료 조건 검증 '+(state.criteria_check?.digest===state.verified_digest?state.criteria_check?.items.filter(v=>v==='verified').length||0:0)+' / '+items.length+'개 · 변경·검증 탭에서 확인</p>':'')+
     (state.review?.summary?'<p>'+esc(state.review.summary)+'</p>':'');
    if(!panel)return;
@@ -127,5 +139,5 @@ const WorkspaceControls = (() => {
   };
   return {render,options};
  }
- return {mount};
+ return {mount,chromeSuiteView};
 })();

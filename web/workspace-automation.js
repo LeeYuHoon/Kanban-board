@@ -83,6 +83,29 @@ const WorkspaceAutomation=(()=>{
   const tag=x=>x.verdict==='accepted'?'받음':x.verdict==='refused'?'막음: '+x.text:x.text;
   return t.forms.map(f=>'<details class="browser-typing"><summary>입력 확인 · '+(f.way?esc(f.way)+' 나타난 ':'')+'칸 '+f.fields.length+'개 · '+(f.stuck?'예시 값이 받아들여지지 않음':'예시 값으로 보냄')+'</summary><ul>'+f.fields.map(x=>'<li><b>'+esc(x.label)+'</b> <small>'+esc(x.typed||'')+(x.held!==x.typed?' → '+esc(x.held||'빈칸'):'')+'</small>'+(x.middle&&!x.middle.after?'<br>중간을 고치면 커서가 다른 자리로 튑니다.':'')+'</li>').join('')+'</ul><p><b>보낸 결과</b><br>'+esc(f.result)+'</p>'+(f.back?'<p class="hint">'+esc(f.back.label)+' → 적은 값 '+(f.back.kept?'모두 유지':'일부 또는 전부 달라짐')+'</p>':'')+(f.probes.length?'<ul>'+f.probes.map(x=>'<li><b>'+esc(x.label)+'</b>'+x.tries.map(y=>'<br><small>'+esc(typedValue(y.value))+'</small> '+esc(tag(y))).join('')+'</li>').join('')+'</ul>':'')+(f.left||f.skipped?'<p class="hint">시험하지 않은 값 '+f.left+'개 · 적지 않은 칸 '+f.skipped+'개</p>':'')+(state.device_id?'':f.shots.map(s=>'<a href="/api/execution/browser-shot?run='+encodeURIComponent(report.run_id)+'&name='+encodeURIComponent(s.name)+'" target="_blank" rel="noopener">'+esc(s.what)+' 캡처 보기</a>').join(' · '))+'</details>').join('')+(t.left?'<p class="hint">적지 않은 칸 '+t.left+'개</p>':'');
  }
+ function imeView(p,esc){
+  const ime=p?.ime;
+  if(!ime)return '';
+  const labels={
+   observed:'관찰 결과',interrupted:'중단(입력 대상 변경)',
+   no_target:'미실행(적합한 빈 칸 없음)',budget:'미실행(시간 부족)',skipped:'미실행(기존 검사 문제)',
+   timeout:'확인 미완료(시간 초과)',error:'확인 미완료(실행 오류)'
+  };
+  const {status}=ime;
+  if(typeof status!=='string'||!Object.hasOwn(labels,status))return '';
+  const evidence=[];
+  if(status==='observed'||status==='interrupted'){
+   const events={compositionstart:'시작',compositionupdate:'갱신',compositionend:'끝',composingInputs:'조합 중 입력'};
+   for(const [key,label] of Object.entries(events)){
+    const count=ime[key];
+    if(Number.isSafeInteger(count)&&count>=0)evidence.push(label+' '+count+'회');
+   }
+   const match=value=>value===true?'일치':value===false?'불일치':'확인 불가';
+   if(Array.isArray(ime.steps)&&ime.steps.length)evidence.push('단계별 값 '+ime.steps.map(match).join(' → '));
+   if(status==='observed')evidence.push('확정값 '+match(ime.committed));
+  }
+  return '<details class="browser-typing"><summary>한글 조합 · '+esc(labels[status])+'</summary><p class="hint">CDP 모의 시험 · 실제 OS 키보드 제외</p>'+(evidence.length?'<p>'+esc(evidence.join(' · '))+'</p>':'')+'</details>';
+ }
  // Where the links to other pages led, and whether the page there leads back.
  function linksView(p,esc){
   const l=p.links;if(!l||!l.items.length&&!l.outside.length)return '';
@@ -98,7 +121,7 @@ const WorkspaceAutomation=(()=>{
   return (stale?'<p class="form-error">이 결과 이후 코드가 바뀌었습니다. 다시 확인하기 전 결과입니다.</p>':'')+(state.device_id?'<p class="hint">화면 캡처는 작업을 실행한 원격 컴퓨터에 보관됩니다.</p>':'')+'<div class="browser-pages">'+report.pages.map(p=>{const label=p.path+' · '+(VIEW[p.viewport]||p.viewport),src=p.screenshot&&!state.device_id?'/api/execution/browser-shot?run='+encodeURIComponent(report.run_id)+'&name='+encodeURIComponent(p.screenshot):'';
    const before=p.before&&!state.device_id?'/api/execution/browser-shot?run='+encodeURIComponent(report.run_id)+'&name='+encodeURIComponent(p.before):'';
    const compare=before&&src?'<div class="screen-pair">'+[[before,'변경 전'],[src,'변경 후']].map(([url,caption])=>'<a href="'+url+'" target="_blank" rel="noopener">'+caption+'<img loading="lazy" src="'+url+'" alt="'+esc(label)+' '+caption+'"></a>').join('')+'</div>':p.before_note?'<p class="hint">'+esc(p.before_note)+'</p>':'';
-   return '<article class="browser-page"><div class="row between"><b>'+esc(label)+'</b><span class="tag '+(p.problems.length||p.notes.length?'attention':'done')+'">'+(p.problems.length?'문제 발견':p.notes.length?'참고 사항 있음':'오류 없음')+'</span></div>'+compare+(src&&!before?'<a class="browser-shot" data-image="'+esc(label)+' 화면 캡처" href="'+src+'" target="_blank" rel="noopener" aria-label="'+esc(label)+' 캡처 크게 보기"><img src="'+src+'" alt="'+esc(label)+' 화면 캡처" loading="lazy"></a>':'')+(p.problems.length?'<ul class="browser-problems">'+p.problems.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+(p.notes.length?'<details open><summary>참고 '+p.notes.length+'건</summary><ul>'+p.notes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+clicksView(p,report,state,esc)+keyboardView(p,esc)+typingView(p,report,state,esc)+linksView(p,esc)+'</article>';}).join('')+'</div>'+(report.server_output?'<details><summary>서버 출력</summary><pre>'+esc(report.server_output)+'</pre></details>':'');
+   return '<article class="browser-page"><div class="row between"><b>'+esc(label)+'</b><span class="tag '+(p.problems.length||p.notes.length?'attention':'done')+'">'+(p.problems.length?'문제 발견':p.notes.length?'참고 사항 있음':'오류 없음')+'</span></div>'+compare+(src&&!before?'<a class="browser-shot" data-image="'+esc(label)+' 화면 캡처" href="'+src+'" target="_blank" rel="noopener" aria-label="'+esc(label)+' 캡처 크게 보기"><img src="'+src+'" alt="'+esc(label)+' 화면 캡처" loading="lazy"></a>':'')+(p.problems.length?'<ul class="browser-problems">'+p.problems.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')+(p.notes.length?'<details open><summary>참고 '+p.notes.length+'건</summary><ul>'+p.notes.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+clicksView(p,report,state,esc)+keyboardView(p,esc)+typingView(p,report,state,esc)+imeView(p,esc)+linksView(p,esc)+'</article>';}).join('')+'</div>'+(report.server_output?'<details><summary>서버 출력</summary><pre>'+esc(report.server_output)+'</pre></details>':'');
  }
  const memberStatus={pending:'대기',running:'검토 중',succeeded:'검토 완료',failed:'실패',stopped:'중단됨',cancelled:'취소됨'};
  const labels={dispatching:'원격 전달 확인 중',running:'진행 중',waiting_capacity:'실행 자리 대기',paused:'일시정지',needs_model:'담당 선택 필요',awaiting_plan:'계획 확인 필요',awaiting_approval:'변경 확인 필요',applying:'반영 중',applied:'반영 완료',cancelled:'종료됨',failed:'실패',needs_review:'반영 상태 확인 필요'};
@@ -254,5 +277,5 @@ const WorkspaceAutomation=(()=>{
    host.querySelectorAll('[data-remote-action]').forEach(b=>b.onclick=()=>action(b,()=>{const row=b.closest('[data-device]'),a=b.dataset.remoteAction;return api('execution/remote-'+a+'/'+row.dataset.device,'POST',a==='config'?{parallelism:Number(row.querySelector('select').value)}:{});}));
   }catch(e){if(alive())host.textContent=e.message;}
  }
- return {reset,mount,settings,browserOption,bindBrowser,readBrowser};
+ return {reset,mount,settings,browserOption,bindBrowser,readBrowser,imeView};
 })();
