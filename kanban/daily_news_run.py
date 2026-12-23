@@ -12,6 +12,8 @@
 import json
 import os
 import plistlib
+import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -132,7 +134,7 @@ def collect(today, start):
             outer = None
         if not isinstance(outer, dict) or done.returncode or outer.get('is_error'):
             reason = str(outer.get('result')) if isinstance(outer, dict) and outer.get('result') else (done.stderr or done.stdout)
-            hint = ' · 이 컴퓨터에서 claude를 실행해 /login 하세요.' if 'authenticat' in reason.lower() or 'login' in reason.lower() else ''
+            hint = ' · 터미널에서 claude auth login으로 로그인하세요.' if 'authenticat' in reason.lower() or 'login' in reason.lower() else ''
             raise RuntimeError('Claude Code 실행 실패: ' + reason.strip()[:300] + hint)
         value = extract(outer.get('result') or '')
         value['date'] = value.get('date') or today
@@ -262,6 +264,70 @@ def install(mode='collect', at='08:30', repo=None, keep_env=False):
     when = f"평일 {value['at']}" if time else '켜져 있는 동안 30분마다' if mode == 'receive' else ''
     print(f"데일리뉴스: {MODES[mode]}" + (f' · {when}' if when else '') + f" · 로그 {data_dir() / 'daily-news.log'}")
     return {'mode': mode, 'time': value.get('at', '')}
+
+
+def checks(mode='collect'):
+    """이 컴퓨터가 고른 모드로 돌 수 있는지 본다. 막히면 무엇을 하면 되는지 함께 돌려준다.
+    receive는 GitHub만, collect는 GitHub와 Claude 로그인이 필요하다. 개인 정보(이메일 등)는 돌려주지 않는다."""
+    if mode not in MODES:
+        raise ValueError('모드는 collect, receive, off 중 하나입니다.')
+    result = {}
+    if mode != 'off':
+        result['github'] = _check_github()
+    if mode == 'collect':
+        result['claude'] = _check_claude()
+    return result
+
+
+def _check_github():
+    repo = config().get('repo') or REPO
+    target = ['git', '-C', str(folder()), 'ls-remote', 'origin', 'HEAD'] if (folder() / '.git').is_dir() else ['git', 'ls-remote', repo, 'HEAD']
+    try:
+        # 비밀번호를 묻는 창이 뜨거나 멈추지 않게 한다.
+        done = subprocess.run(target, capture_output=True, text=True, timeout=20,
+                              env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GCM_INTERACTIVE': 'never'})
+        ok = done.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    if ok:
+        return {'ok': True, 'title': 'GitHub 연결됨', 'message': '뉴스 보관 저장소를 받을 수 있습니다.', 'commands': []}
+    if not shutil.which('gh'):
+        return {'ok': False, 'title': 'GitHub 로그인이 필요합니다',
+                'message': '뉴스는 비공개 GitHub 저장소로 컴퓨터끼리 나눕니다. 터미널에서 GitHub CLI를 설치하고 로그인하세요.',
+                'commands': ['brew install gh', 'gh auth login', 'gh auth setup-git']}
+    try:
+        logged = subprocess.run(['gh', 'auth', 'status'], capture_output=True, text=True, timeout=20).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        logged = False
+    if logged:
+        return {'ok': False, 'title': 'GitHub 저장소에 접근하지 못했습니다',
+                'message': 'GitHub에는 로그인되어 있지만 git이 그 로그인을 쓰지 않거나, 이 계정에 저장소 권한이 없습니다.',
+                'commands': ['gh auth setup-git']}
+    return {'ok': False, 'title': 'GitHub 로그인이 필요합니다',
+            'message': '뉴스는 비공개 GitHub 저장소로 컴퓨터끼리 나눕니다. 터미널에서 아래를 차례로 실행하고, 브라우저에서 로그인을 마치세요.',
+            'commands': ['gh auth login', 'gh auth setup-git']}
+
+
+def _check_claude():
+    # 예약 실행이 쓸 환경(처음 등록한 환경)으로 확인해야 실제 수집과 결과가 같다.
+    saved = config().get('env')
+    env = saved if isinstance(saved, dict) else environment()
+    prefix = ('CLAUDE_CONFIG_DIR=' + shlex.quote(env['CLAUDE_CONFIG_DIR']) + ' ') if env.get('CLAUDE_CONFIG_DIR') else ''
+    claude = shutil.which('claude', path=env.get('PATH'))
+    if not claude:
+        return {'ok': False, 'title': 'Claude Code가 없습니다',
+                'message': '매일 수집은 이 컴퓨터의 Claude Code로 뉴스를 찾습니다. 설치한 뒤 로그인하세요. 받아보기만 쓰면 필요 없습니다.',
+                'commands': ['brew install --cask claude-code', prefix + 'claude auth login']}
+    try:
+        done = subprocess.run([claude, 'auth', 'status', '--json'], capture_output=True, text=True, timeout=20, env=env)
+        logged = json.loads(done.stdout).get('loggedIn') is True
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        logged = False
+    if logged:
+        return {'ok': True, 'title': 'Claude 로그인됨', 'message': '예약 시각에 뉴스를 모을 수 있습니다.', 'commands': []}
+    return {'ok': False, 'title': 'Claude 로그인이 필요합니다',
+            'message': '매일 수집은 이 컴퓨터의 Claude Code로 뉴스를 찾습니다. 터미널에서 아래를 실행해 로그인하세요. 받아보기만 쓰면 필요 없습니다.',
+            'commands': [prefix + 'claude auth login']}
 
 
 def unload():

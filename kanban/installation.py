@@ -232,7 +232,7 @@ def install(mode=None, alias=None, news=None):
         elif sys.stdin.isatty():
             daily_news_run.ask(remote_only=mode == 'collector')
         else:
-            print('데일리뉴스: 사용 안 함 (나중에 bin/daily-news install로 켤 수 있습니다)')
+            print('데일리뉴스: 사용 안 함 (나중에 작업실의 데일리뉴스 탭에서 켤 수 있습니다)')
     except (ValueError, OSError, EOFError, subprocess.SubprocessError) as exc:
         print('데일리뉴스 설정을 건너뜁니다: ' + str(exc) + '\n나중에 bin/daily-news install --mode collect|receive|off 로 고를 수 있습니다.')
     if mode == 'collector':
