@@ -220,6 +220,12 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         return self.respond(200, collaboration.detail(store, path.rsplit('/', 1)[-1]))
                 except (ValueError, TypeError) as exc:
                     return self.respond(400, {'error': str(exc)})
+            if path == '/api/daily-news/checks':
+                from . import daily_news_run
+                try:
+                    return self.respond(200, daily_news_run.checks(parse_qs(urlsplit(self.path).query).get('mode', ['collect'])[0]))
+                except ValueError as exc:
+                    return self.respond(400, {'error': str(exc)})
             if path == '/api/daily-news':
                 value = parse_qs(urlsplit(self.path).query).get('date', [''])[0]
                 try:

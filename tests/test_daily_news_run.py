@@ -122,7 +122,7 @@ class RunnerTests(unittest.TestCase):
     def test_login_failure_says_how_to_fix_it(self):
         reply = json.dumps({'is_error': True, 'result': 'Failed to authenticate: OAuth session expired'})
         with mock.patch.object(run.subprocess, 'run', return_value=mock.Mock(returncode=1, stdout=reply, stderr='')):
-            with self.assertRaisesRegex(RuntimeError, 'OAuth session expired · 이 컴퓨터에서 claude를 실행해 /login'):
+            with self.assertRaisesRegex(RuntimeError, 'OAuth session expired · 터미널에서 claude auth login'):
                 run.collect('2026-12-23', datetime(2026, 12, 22, tzinfo=run.SEOUL))
 
     def test_schedule_carries_the_claude_profile(self):
@@ -188,6 +188,44 @@ class RunnerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run.install('collect', '25:00', keep_env=True)
         self.assertEqual(run.config()['at'], '10:15')   # 잘못된 시각은 아무것도 바꾸지 않는다.
+
+
+    def test_checks_follow_the_mode(self):
+        self.assertEqual(run.checks('off'), {})
+        with mock.patch.object(run, '_check_claude', return_value={'ok': True}) as claude:
+            self.assertEqual(set(run.checks('receive')), {'github'})
+            claude.assert_not_called()
+            self.assertEqual(set(run.checks('collect')), {'github', 'claude'})
+        with self.assertRaises(ValueError):
+            run.checks('rm')
+
+    def test_github_check_uses_the_archive(self):
+        self.assertTrue(run._check_github()['ok'])   # 받아 둔 보관 저장소의 origin에 닿는다.
+        sh('git', 'remote', 'set-url', 'origin', str(self.root / 'missing.git'), cwd=self.a)
+        original = subprocess.run
+        fake = lambda args, **kw: subprocess.CompletedProcess(args, 1, '', '') if args[0] == 'gh' else original(args, **kw)
+        with mock.patch.object(run.shutil, 'which', return_value='/usr/bin/gh'), mock.patch.object(run.subprocess, 'run', side_effect=fake):
+            value = run._check_github()
+        self.assertFalse(value['ok'])
+        self.assertEqual(value['commands'], ['gh auth login', 'gh auth setup-git'])
+        with mock.patch.object(run.shutil, 'which', return_value=None):
+            self.assertEqual(run._check_github()['commands'][0], 'brew install gh')
+
+    def test_claude_check_reads_login_with_the_saved_environment(self):
+        run.config_path().write_text(json.dumps({'mode': 'collect', 'env': {'PATH': '/bin', 'HOME': '/h', 'CLAUDE_CONFIG_DIR': '/p q'}}))
+        def fake(args, **kw):
+            self.assertEqual(kw['env']['CLAUDE_CONFIG_DIR'], '/p q')
+            return subprocess.CompletedProcess(args, 1, json.dumps({'loggedIn': False, 'email': 'x@example.com'}), '')
+        with mock.patch.object(run.shutil, 'which', return_value='/bin/claude'), mock.patch.object(run.subprocess, 'run', side_effect=fake):
+            value = run._check_claude()
+        self.assertFalse(value['ok'])
+        self.assertEqual(value['commands'], ["CLAUDE_CONFIG_DIR='/p q' claude auth login"])
+        self.assertNotIn('example.com', json.dumps(value))
+        ok = subprocess.CompletedProcess([], 0, json.dumps({'loggedIn': True}), '')
+        with mock.patch.object(run.shutil, 'which', return_value='/bin/claude'), mock.patch.object(run.subprocess, 'run', return_value=ok):
+            self.assertTrue(run._check_claude()['ok'])
+        with mock.patch.object(run.shutil, 'which', return_value=None):
+            self.assertIn('claude-code', run._check_claude()['commands'][0])
 
 
 if __name__ == '__main__':

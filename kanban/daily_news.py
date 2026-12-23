@@ -88,6 +88,7 @@ def status(store):
     result = {key: _text((value or {}).get(key), 400) for key in ('result', 'message', 'at', 'computer', 'date')}
     result['mode'] = _text((setup or {}).get('mode'), 20) or 'off'
     result['time'] = _text((setup or {}).get('at'), 5)
+    result['configured'] = setup is not None   # 아직 고르지 않은 컴퓨터는 화면이 처음 안내를 띄운다.
     return result
 
 

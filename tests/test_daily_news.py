@@ -78,6 +78,15 @@ class DailyNewsTests(unittest.TestCase):
         self.assertEqual((status, day['sections']), (200, {'dev': []}))
         self.assertEqual(get('/api/daily-news?date=2026-12-24')[0], 404)
         self.assertEqual(get('/api/daily-news?date=../../x')[0], 400)
+        self.assertIsNone(index['status'])   # 아직 고르지 않은 컴퓨터: 화면이 처음 안내를 띄운다.
+        (self.store.path.parent / 'daily-news-config.json').write_text('{"mode": "off"}')
+        self.assertEqual(get('/api/daily-news')[1]['status']['configured'], True)
+        from unittest import mock as m
+        from kanban import daily_news_run as r
+        with m.patch.object(r, 'checks', return_value={'github': {'ok': True}}) as checks:
+            self.assertEqual(get('/api/daily-news/checks?mode=receive'), (200, {'github': {'ok': True}}))
+            checks.assert_called_once_with('receive')
+        self.assertEqual(get('/api/daily-news/checks?mode=x')[0], 400)
         connection = HTTPConnection('127.0.0.1', server.server_address[1])
         connection.request('GET', '/workspace-news.js')
         self.assertEqual(connection.getresponse().status, 200)

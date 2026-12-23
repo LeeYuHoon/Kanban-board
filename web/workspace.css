@@ -137,6 +137,35 @@ label{font-size:12px;color:var(--muted)}
 .news-schedule select,.news-schedule input{width:auto;padding:5px 9px;font-size:13px}
 .news-schedule .hint{flex-basis:100%;margin:0;text-align:right}
 .news-schedule .hint:empty{display:none}
+.news-schedule .news-guide{flex-basis:100%;text-align:left}
+.news-welcome{margin-bottom:16px;border-color:#3d5141}
+.news-welcome>.hint{margin:4px 0 14px}
+.news-choose fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.news-option{display:flex;gap:10px;align-items:flex-start;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--raised);cursor:pointer}
+.news-option:hover{border-color:#3d5141}
+.news-option:has(input:checked){border-color:var(--lime);background:#26341f}
+.news-option input{width:auto;margin-top:3px;accent-color:var(--lime)}
+.news-option>span{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.news-option strong{color:var(--text);font-size:14px}
+.news-option:has(input:checked) strong{color:var(--lime)}
+.news-time{display:grid;gap:4px;margin-top:12px;font-size:12px;max-width:260px}
+.news-time input{width:auto}
+.news-choose .row{margin-top:14px;gap:12px;align-items:center}
+.news-choose .row .hint{margin:0}
+.news-guide:empty{display:none}
+.news-guide{margin-top:12px}
+.notice+.empty,.notice+.tabs{margin-top:14px}
+.news-checks{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.news-checks>li{padding:10px 12px;border-radius:8px;border:1px solid var(--line);font-size:13px}
+.news-checks>li.ok b{color:var(--lime)}
+.news-checks>li.todo{border-color:#6b5a2a;background:#221f14}
+.news-checks>li.todo b{color:var(--amber)}
+.news-checks p{margin:4px 0;color:var(--muted)}
+.news-checks ol{margin:6px 0;padding-left:20px;display:grid;gap:6px}
+.news-checks ol li{display:flex;gap:8px;align-items:center}
+.news-checks code{padding:3px 7px;border-radius:6px;background:var(--bg);border:1px solid var(--line);font-size:12px;user-select:all}
+.news-checks button.link{background:none;border:0;padding:0;color:var(--lime);text-decoration:underline;cursor:pointer;font-size:inherit}
+@media (max-width:820px){.news-choose fieldset{grid-template-columns:1fr}}
 .right-rail{display:grid;gap:16px;min-width:0}
 .equal{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
