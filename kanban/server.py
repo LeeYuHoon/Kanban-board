@@ -4,13 +4,14 @@ import fcntl
 import os
 import signal
 import sqlite3
+import subprocess
 import threading
 import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
-from . import attachments, catalog, search, collaboration, model_catalog, executions, workspace_overview, project_manager
+from . import attachments, catalog, search, collaboration, model_catalog, executions, workspace_overview, project_manager, daily_news
 from .execution_auth import Access
 from .obsidian import ObsidianSync, note_key
 from .store import ROOT, Store
@@ -23,7 +24,8 @@ ASSETS = {
     '/workspace-routing.js': ('workspace-routing.js', 'text/javascript'),
     '/workspace-tools.js': ('workspace-tools.js', 'text/javascript'),
     '/workspace-policies.js': ('workspace-policies.js', 'text/javascript'),
-    '/workspace-pm.js': ('workspace-pm.js', 'text/javascript'),'/': ('workspace.html', 'text/html'), '/kanban': ('index.html', 'text/html'),
+    '/workspace-pm.js': ('workspace-pm.js', 'text/javascript'),
+    '/workspace-news.js': ('workspace-news.js', 'text/javascript'),'/': ('workspace.html', 'text/html'), '/kanban': ('index.html', 'text/html'),
           '/workspace.js': ('workspace.js', 'text/javascript'),
           '/workspace.css': ('workspace.css', 'text/css'),
           '/workspace-stage.js': ('workspace-stage.js', 'text/javascript'),
@@ -218,6 +220,14 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                         return self.respond(200, collaboration.detail(store, path.rsplit('/', 1)[-1]))
                 except (ValueError, TypeError) as exc:
                     return self.respond(400, {'error': str(exc)})
+            if path == '/api/daily-news':
+                value = parse_qs(urlsplit(self.path).query).get('date', [''])[0]
+                try:
+                    return self.respond(200, daily_news.day(store, value) if value else daily_news.index(store))
+                except LookupError as exc:
+                    return self.respond(404, {'error': str(exc)})
+                except ValueError as exc:
+                    return self.respond(400, {'error': str(exc)})
             if path == '/api/catalog':
                 return self.respond(200, catalog.load(store))
             if path == '/api/health':
@@ -305,6 +315,18 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                     except PermissionError as exc:
                         return self.respond(403, {'error': str(exc)})
                     value = {'authorized': True}
+                elif self.command == 'POST' and path == '/api/daily-news/schedule':
+                    if set(data) - {'mode', 'at'} or not isinstance(data.get('mode'), str) or not isinstance(data.get('at', '08:30'), str):
+                        raise ValueError('데일리뉴스 설정 요청이 올바르지 않습니다.')
+                    from . import daily_news_run
+                    # 실행기와 이 서버가 같은 기록 폴더를 보고 있을 때만 바꾼다.
+                    if daily_news_run.data_dir().resolve() != store.path.resolve().parent:
+                        return self.respond(409, {'error': '이 서버의 기록 폴더와 데일리뉴스 설정 위치가 다릅니다. 터미널에서 bin/daily-news install로 바꾸세요.'})
+                    try:
+                        daily_news_run.install(data['mode'], data.get('at', '08:30'), keep_env=True)
+                    except subprocess.SubprocessError as exc:
+                        raise ValueError('자동 실행 등록에 실패했습니다: ' + str(exc)[:200])
+                    value = daily_news.index(store)
                 elif self.command == 'POST' and path.startswith('/api/execution/'):
                     if not access.allowed(self.headers.get('Cookie')):
                         return self.respond(403, {'error': './kanban open으로 이 브라우저의 실행 권한을 연결하세요.'})

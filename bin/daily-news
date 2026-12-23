@@ -1,0 +1,5 @@
+#!/bin/zsh
+# 데일리뉴스 수집: run [--force] | install [HH:MM] | uninstall | status
+ROOT="${0:A:h:h}"
+cd "$ROOT" || exit 1
+exec /usr/bin/python3 -m kanban.daily_news_run "$@"

@@ -598,6 +598,7 @@ cmd_uninstall() {
   echo "삭제할 항목:"
   healthy && echo "  · 실행 중인 서버 (포트 $PORT)"
   { [ -f "$PLIST" ] || agent_loaded; } && echo "  · 로그인 자동 실행: $PLIST"
+  [ -f "$HOME/Library/LaunchAgents/com.kanban.daily-news.plist" ] && echo "  · 데일리뉴스 자동 실행 (GitHub 공유 저장소는 남깁니다)"
   if [ "$keep_data" = 0 ]; then
     for db in "${UNINSTALL_DBS[@]+"${UNINSTALL_DBS[@]}"}"; do case "$db" in "$ROOT"/*) ;; *) echo "  · 외부 DB: $db (-wal, -shm 포함)" ;; esac; done
   fi
@@ -612,7 +613,8 @@ cmd_uninstall() {
     answer="$(printf '%s' "$answer" | tr -d '[:space:]')"
     [ "$answer" = "삭제" ] || [ "$answer" = "delete" ] || die "취소했습니다. 아무것도 삭제하지 않았습니다."
   fi
-  # 1) Server and login service.
+  # 1) Server and login service, and the daily news job (its shared archive on GitHub stays).
+  "$ROOT/bin/daily-news" uninstall >/dev/null 2>&1 || true
   agent_loaded && unload_agent
   rm -f "$PLIST"
   cmd_stop >/dev/null 2>&1
@@ -696,6 +698,7 @@ HELP
 사용법: ./kanban <명령>  (Kanban-board/bin 폴더에서 실행)
 
   install          설치 유형 선택: 메인 / 원격 전용 (macOS, 컴퓨터당 하나)
+                   이어서 데일리뉴스: 매일 수집 / 받아보기만 / 사용 안 함 (--news collect|receive|off)
   start [KANBAN_PORT='포트번호']  백그라운드로 실행 (다른 포트로 이미 실행 중이면 전환)
   stop             종료
   restart [KANBAN_PORT='포트번호']  다시 시작 (포트 변경 가능, 자동 실행 설치 여부 유지)
