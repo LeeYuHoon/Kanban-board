@@ -166,10 +166,28 @@ class RunnerTests(unittest.TestCase):
             run.install('receive')
             self.assertTrue(plist.exists())
             self.assertEqual(run.config()['mode'], 'receive')
+            run.install('collect', '07:45')
             run.install('off')
             self.assertFalse(plist.exists())
-            self.assertEqual(run.config(), {'mode': 'off'})
+            self.assertEqual((run.config()['mode'], run.config()['at']), ('off', '07:45'))   # 다시 켤 때 쓴다.
         self.assertTrue(all(call.args[0][0] == 'launchctl' for call in launchctl.call_args_list))
+
+    def test_change_from_the_page_keeps_the_terminal_environment(self):
+        plist = self.root / 'agent.plist'
+        with mock.patch.object(run, 'PLIST', plist), mock.patch.object(run.subprocess, 'run'):
+            with mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': '/profiles/terminal'}):
+                run.install('collect', '08:30')
+            # 서버 프로세스에는 CLAUDE_CONFIG_DIR이 없다.
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop('CLAUDE_CONFIG_DIR', None)
+                self.assertEqual(run.install('collect', '10:15', keep_env=True), {'mode': 'collect', 'time': '10:15'})
+            import plistlib
+            saved = plistlib.loads(plist.read_bytes())
+        self.assertEqual(saved['EnvironmentVariables']['CLAUDE_CONFIG_DIR'], '/profiles/terminal')
+        self.assertEqual({(d['Hour'], d['Minute']) for d in saved['StartCalendarInterval']}, {(10, 15)})
+        with self.assertRaises(ValueError):
+            run.install('collect', '25:00', keep_env=True)
+        self.assertEqual(run.config()['at'], '10:15')   # 잘못된 시각은 아무것도 바꾸지 않는다.
 
 
 if __name__ == '__main__':

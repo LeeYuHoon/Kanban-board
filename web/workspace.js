@@ -38,7 +38,7 @@ function ago(value){const s=(Date.now()-new Date(value).getTime())/1000;if(!(s>=
 function error(message=''){ $('#error').textContent=message; $('#error').hidden=!message; }
 function toast(message){clearTimeout(toastTimer);$('#toast').textContent=message;$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,3500);}
 async function api(path,method='GET',body){
- const timeout=({'execution/discovery-assess':300000,'execution/discovery-stage':60000,'execution/trial-prepare':180000,'execution/attachment':60000})[path]||15000;
+ const timeout=({'daily-news/schedule':120000,'execution/discovery-assess':300000,'execution/discovery-stage':60000,'execution/trial-prepare':180000,'execution/attachment':60000})[path]||15000;
  const images=method!=='GET'&&path!=='execution/attachment'&&await WorkspaceImages.send(body,api);
  const response=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(images?Math.max(timeout,60000):timeout)});
  let value;try{value=await response.json();}catch{throw new Error('서버 응답을 읽지 못했습니다.');}

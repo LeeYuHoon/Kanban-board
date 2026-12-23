@@ -200,18 +200,24 @@ def receive():
                        date=dates[-1] if dates else '')
 
 
-def plist_for(mode, at):
+def environment():
+    """launchd에 넘길 환경. launchd에는 셸 환경이 없어 직접 넣어야 같은 로그인으로 실행된다."""
+    # USER·LOGNAME이 없으면 Claude Code가 키체인의 로그인을 찾지 못한다.
+    env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': str(Path.home()),
+           'USER': os.environ.get('USER') or Path.home().name,
+           'LOGNAME': os.environ.get('LOGNAME') or os.environ.get('USER') or Path.home().name}
+    # 원격 수집기 등록과 같이, 지금 쓰는 Claude 설정 위치를 넘긴다.
+    if os.environ.get('CLAUDE_CONFIG_DIR'):
+        env['CLAUDE_CONFIG_DIR'] = os.environ['CLAUDE_CONFIG_DIR']
+    return env
+
+
+def plist_for(mode, at, env=None):
     log = str(data_dir() / 'daily-news.log')
     plist = {'Label': LABEL, 'ProgramArguments': [str(ROOT / 'bin' / 'daily-news'), 'run' if mode == 'collect' else 'receive'],
              # 꺼져 있던 날은 로그인할 때 한 번 확인한다. 수집은 예정 시각 전이거나 오늘 파일이 있으면 바로 끝난다.
              'RunAtLoad': True, 'StandardOutPath': log, 'StandardErrorPath': log,
-             # USER·LOGNAME이 없으면 Claude Code가 키체인의 로그인을 찾지 못한다.
-             'EnvironmentVariables': {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': str(Path.home()),
-                                      'USER': os.environ.get('USER') or Path.home().name,
-                                      'LOGNAME': os.environ.get('LOGNAME') or os.environ.get('USER') or Path.home().name}}
-    # launchd에는 셸 환경이 없다. 원격 수집기 등록과 같이, 지금 쓰는 Claude 설정 위치를 넘겨야 같은 로그인으로 실행된다.
-    if os.environ.get('CLAUDE_CONFIG_DIR'):
-        plist['EnvironmentVariables']['CLAUDE_CONFIG_DIR'] = os.environ['CLAUDE_CONFIG_DIR']
+             'EnvironmentVariables': dict(env or environment())}
     if mode == 'collect':
         hour, minute = at
         plist['StartCalendarInterval'] = [{'Weekday': d, 'Hour': hour, 'Minute': minute} for d in range(1, 6)]
@@ -230,26 +236,32 @@ def parse_time(at):
     return hour, minute
 
 
-def install(mode='collect', at='08:30', repo=None):
+def install(mode='collect', at='08:30', repo=None, keep_env=False):
+    """등록을 바꾼다. keep_env는 화면(서버)에서 바꿀 때 쓴다: 서버 프로세스의 환경에는
+    터미널에서 등록할 때의 Claude 설정 위치가 없을 수 있으므로, 처음 등록한 환경을 그대로 쓴다."""
     if mode not in MODES:
         raise ValueError('모드는 collect, receive, off 중 하나입니다.')
+    time = parse_time(at) if mode == 'collect' else None
+    saved = config()
+    env = saved.get('env') if keep_env and isinstance(saved.get('env'), dict) else environment()
+    value = {'mode': mode, 'repo': repo or saved.get('repo') or REPO, 'env': env}
+    at_text = f'{time[0]:02d}:{time[1]:02d}' if time else saved.get('at')
+    if at_text:
+        value['at'] = at_text   # 꺼 두어도 시각을 기억해 다시 켤 때 쓴다.
+    if mode != 'off':
+        ensure_archive(value['repo'])
     unload()
     if mode == 'off':
         PLIST.unlink(missing_ok=True)
-        config_path().write_text(json.dumps({'mode': 'off'}, ensure_ascii=False), encoding='utf-8')
-        print('데일리뉴스: 사용 안 함')
-        return
-    time = parse_time(at) if mode == 'collect' else None
-    ensure_archive(repo)
-    PLIST.parent.mkdir(parents=True, exist_ok=True)
-    PLIST.write_bytes(plistlib.dumps(plist_for(mode, time)))
-    value = {'mode': mode, 'repo': repo or config().get('repo') or REPO}
-    if time:
-        value['at'] = f'{time[0]:02d}:{time[1]:02d}'
+    else:
+        PLIST.parent.mkdir(parents=True, exist_ok=True)
+        PLIST.write_bytes(plistlib.dumps(plist_for(mode, time, env)))
     config_path().write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
-    subprocess.run(['launchctl', 'bootstrap', f'gui/{os.getuid()}', str(PLIST)], check=True)
-    when = f"평일 {value['at']}" if time else '켜져 있는 동안 30분마다'
-    print(f"데일리뉴스: {MODES[mode]} · {when} · 로그 {data_dir() / 'daily-news.log'}")
+    if mode != 'off':
+        subprocess.run(['launchctl', 'bootstrap', f'gui/{os.getuid()}', str(PLIST)], check=True, capture_output=True)
+    when = f"평일 {value['at']}" if time else '켜져 있는 동안 30분마다' if mode == 'receive' else ''
+    print(f"데일리뉴스: {MODES[mode]}" + (f' · {when}' if when else '') + f" · 로그 {data_dir() / 'daily-news.log'}")
+    return {'mode': mode, 'time': value.get('at', '')}
 
 
 def unload():

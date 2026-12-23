@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -81,6 +82,32 @@ class DailyNewsTests(unittest.TestCase):
         connection.request('GET', '/workspace-news.js')
         self.assertEqual(connection.getresponse().status, 200)
         connection.close()
+
+        def post(body, origin=None):
+            connection = HTTPConnection('127.0.0.1', server.server_address[1])
+            headers = {'Content-Type': 'application/json'}
+            if origin:
+                headers['Origin'] = origin
+            connection.request('POST', '/api/daily-news/schedule', json.dumps(body), headers)
+            response = connection.getresponse()
+            result = response.status, json.loads(response.read())
+            connection.close()
+            return result
+        from unittest import mock
+        from kanban import daily_news_run
+        with mock.patch.dict(os.environ, {'KANBAN_DB': str(self.store.path)}), \
+             mock.patch.object(daily_news_run, 'install', return_value={}) as install:
+            status, value = post({'mode': 'collect', 'at': '07:50'})
+            self.assertEqual(status, 200)
+            self.assertIn('days', value)
+            install.assert_called_once_with('collect', '07:50', keep_env=True)
+            self.assertEqual(post({'mode': 'collect', 'at': '07:50', 'cmd': 'x'})[0], 400)
+            self.assertEqual(post({'mode': 'collect'}, origin='https://evil.example')[0], 403)
+            self.assertEqual(install.call_count, 1)
+            install.side_effect = ValueError('시간은 HH:MM 형식입니다.')
+            self.assertEqual(post({'mode': 'collect', 'at': '99:99'}), (400, {'error': '시간은 HH:MM 형식입니다.'}))
+        with mock.patch.dict(os.environ, {'KANBAN_DB': '/elsewhere/kanban.sqlite3'}):
+            self.assertEqual(post({'mode': 'off'})[0], 409)
 
 
 if __name__ == '__main__':

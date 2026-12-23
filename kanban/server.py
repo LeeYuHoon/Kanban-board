@@ -4,6 +4,7 @@ import fcntl
 import os
 import signal
 import sqlite3
+import subprocess
 import threading
 import uuid
 from pathlib import Path
@@ -314,6 +315,18 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                     except PermissionError as exc:
                         return self.respond(403, {'error': str(exc)})
                     value = {'authorized': True}
+                elif self.command == 'POST' and path == '/api/daily-news/schedule':
+                    if set(data) - {'mode', 'at'} or not isinstance(data.get('mode'), str) or not isinstance(data.get('at', '08:30'), str):
+                        raise ValueError('데일리뉴스 설정 요청이 올바르지 않습니다.')
+                    from . import daily_news_run
+                    # 실행기와 이 서버가 같은 기록 폴더를 보고 있을 때만 바꾼다.
+                    if daily_news_run.data_dir().resolve() != store.path.resolve().parent:
+                        return self.respond(409, {'error': '이 서버의 기록 폴더와 데일리뉴스 설정 위치가 다릅니다. 터미널에서 bin/daily-news install로 바꾸세요.'})
+                    try:
+                        daily_news_run.install(data['mode'], data.get('at', '08:30'), keep_env=True)
+                    except subprocess.SubprocessError as exc:
+                        raise ValueError('자동 실행 등록에 실패했습니다: ' + str(exc)[:200])
+                    value = daily_news.index(store)
                 elif self.command == 'POST' and path.startswith('/api/execution/'):
                     if not access.allowed(self.headers.get('Cookie')):
                         return self.respond(403, {'error': './kanban open으로 이 브라우저의 실행 권한을 연결하세요.'})
