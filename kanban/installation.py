@@ -164,7 +164,7 @@ def check_legacy_processes():
                              '기존 설치에서 ./kanban stop 후 설치하세요.')
 
 
-def install(mode=None, alias=None):
+def install(mode=None, alias=None, news=None):
     if sys.platform != 'darwin':
         raise ValueError('이번 버전은 macOS만 지원합니다.')
     existing = registration()
@@ -222,6 +222,19 @@ def install(mode=None, alias=None):
         raise ValueError('설치는 등록됐지만 실행에 실패했습니다. ./kanban logs로 확인하고 '
                          './kanban start로 다시 실행하세요. 제거는 ./kanban uninstall입니다.\n' + str(exc)) from exc
     print('설치 완료: ' + ('Main' if mode == 'main' else 'Remote / ' + alias))
+    # 선택 기능: 실패해도 설치는 끝난 상태로 두고, 나중에 bin/daily-news install로 다시 고른다.
+    from . import daily_news_run
+    try:
+        if news == 'receive' and mode == 'collector':
+            raise ValueError('원격 전용에는 화면이 없어 받아보기만을 쓸 수 없습니다.')
+        if news:
+            daily_news_run.install(news)
+        elif sys.stdin.isatty():
+            daily_news_run.ask(remote_only=mode == 'collector')
+        else:
+            print('데일리뉴스: 사용 안 함 (나중에 bin/daily-news install로 켤 수 있습니다)')
+    except (ValueError, OSError, EOFError, subprocess.SubprocessError) as exc:
+        print('데일리뉴스 설정을 건너뜁니다: ' + str(exc) + '\n나중에 bin/daily-news install --mode collect|receive|off 로 고를 수 있습니다.')
     if mode == 'collector':
         print('메인 Kanban의 원격 컴퓨터 메뉴에서 이 컴퓨터를 선택하세요. 수집 이력은 자동 삭제하지 않습니다.')
 
@@ -399,6 +412,8 @@ def uninstall_collector(data, args):
             print('취소했습니다.')
             return
     stop_collector(data, remove=True)
+    from .daily_news_run import uninstall as daily_news_off
+    daily_news_off()
     root, db_path = Path(data['root']), Path(data['db'])
     if root == Path.home() or root == Path('/'):
         raise ValueError('앱 폴더를 확인하세요.')
@@ -426,6 +441,7 @@ def main():
     install_parser = commands.add_parser('install')
     install_parser.add_argument('--mode', choices=('main', 'collector'))
     install_parser.add_argument('--alias')
+    install_parser.add_argument('--news', choices=('collect', 'receive', 'off'))
     commands.add_parser('check')
     commands.add_parser('release')
     remote = commands.add_parser('remote-command')
@@ -433,7 +449,7 @@ def main():
     remote.add_argument('arguments', nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command == 'install':
-        install(args.mode, args.alias)
+        install(args.mode, args.alias, args.news)
     elif args.command == 'check':
         value = check()
         print(value['mode'] if value else 'main')

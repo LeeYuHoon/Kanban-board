@@ -55,6 +55,7 @@ function route(){
  if(page==='toolbox')return {page,tab:TOOLBOX_TABS.some(t=>t[0]===a)?a:'active'};
  if(page==='settings')return {page,tab:SETTINGS_TABS.some(t=>t[0]===a)?a:'team'};
  if(page==='terminal')return {page,id:/^[0-9a-f]{32}$/.test(a)?a:''};
+ if(page==='news')return {page,tab:['dev','design','marketing'].includes(a)?a:'dev',date:/^\d{4}-\d{2}-\d{2}$/.test(b)?b:''};
  if(['projects','archive','pm'].includes(page))return {page};
  return {page:'home'};
 }
@@ -260,7 +261,7 @@ async function mountSettings(tab,token){
 function paintShell(){
  const r=route(),group=r.page==='task'?'home':r.page==='project'?(r.tab==='pm'?'pm':'projects'):r.page;
  $$('#nav [data-route]').forEach(n=>{const active=n.dataset.route===group;n.classList.toggle('active',active);if(active)n.setAttribute('aria-current','page');else n.removeAttribute('aria-current');});
- const t=state.task,trail={home:[['작업']],projects:[['프로젝트']],pm:[['PM·리서치']],project:[['프로젝트','projects'],[board(r.id)?.name||'프로젝트'],[PROJECT_TABS.find(x=>x[0]===r.tab)?.[1]]],task:[['작업','home'],[t?.title||'작업'],[TASK_TABS.find(x=>x[0]===r.tab)?.[1]]],toolbox:[['도구함','toolbox'],[TOOLBOX_TABS.find(x=>x[0]===r.tab)?.[1]]],terminal:[['터미널']],archive:[['보관함']],settings:[['설정','settings'],[SETTINGS_TABS.find(x=>x[0]===r.tab)?.[1]]]}[r.page];
+ const t=state.task,trail={home:[['작업']],projects:[['프로젝트']],pm:[['PM·리서치']],project:[['프로젝트','projects'],[board(r.id)?.name||'프로젝트'],[PROJECT_TABS.find(x=>x[0]===r.tab)?.[1]]],task:[['작업','home'],[t?.title||'작업'],[TASK_TABS.find(x=>x[0]===r.tab)?.[1]]],toolbox:[['도구함','toolbox'],[TOOLBOX_TABS.find(x=>x[0]===r.tab)?.[1]]],terminal:[['터미널']],news:[['데일리뉴스','news'],[{dev:'개발/PO·PM',design:'디자인',marketing:'마케터'}[r.tab]]],archive:[['보관함']],settings:[['설정','settings'],[SETTINGS_TABS.find(x=>x[0]===r.tab)?.[1]]]}[r.page];
  $('#breadcrumb').innerHTML='<a href="/#home">작업실</a>'+trail.map(([name,href],i)=>'<i>/</i>'+(href&&i<trail.length-1?'<a href="/#'+href+'">'+esc(name)+'</a>':'<b>'+esc(name)+'</b>')).join('');
  document.title=(r.page==='home'?'':r.page==='task'?t.title+' · '+trail.at(-1)[0]+' · ':r.page==='project'?trail[1][0]+' · ':trail.map(x=>x[0]).join(' · ')+' · ')+'나의 작업실';
  const count=state.attentionAll?state.attentionAll.length:null;$('#attention-count').textContent=count===null?'–':count;$('#attention-button').classList.toggle('has',!!count);$('#attention-button').setAttribute('aria-label',count===null?'확인이 필요한 작업 · 서버 업데이트 필요':'확인이 필요한 작업 '+count+'건');
@@ -270,7 +271,7 @@ function paintShell(){
  $('#server-notice').hidden=!state.legacy;if(state.legacy)$('#server-notice').textContent='서버 업데이트 필요 · 실행 중인 서버가 이전 버전입니다. 작업 목록·실행·규칙 등 기존 기능은 그대로 쓸 수 있지만 상태 집계, 프로젝트·작업본 구분, 내가 할 일, 최근 활동, 검증 기준, 저장 공간은 서버를 다시 시작해야 표시됩니다.';
 }
 function render(r){
- $('#main').innerHTML=r.page==='task'?taskPage(r.tab):r.page==='projects'?projectsPage():r.page==='pm'?pmIndexPage():r.page==='project'?projectPage(r):r.page==='toolbox'?toolboxPage(r.tab):r.page==='terminal'?terminalPage(r):r.page==='archive'?archivePage():r.page==='settings'?settingsPage(r.tab):home();
+ $('#main').innerHTML=r.page==='task'?taskPage(r.tab):r.page==='projects'?projectsPage():r.page==='pm'?pmIndexPage():r.page==='project'?projectPage(r):r.page==='toolbox'?toolboxPage(r.tab):r.page==='terminal'?terminalPage(r):r.page==='archive'?archivePage():r.page==='news'?'<div id="news-panel"><p class="loading">데일리뉴스를 불러오고 있습니다…</p></div>':r.page==='settings'?settingsPage(r.tab):home();
  document.body.dataset.page=r.page;paintShell();
 }
 async function load(){
@@ -295,6 +296,7 @@ async function load(){
   if(r.page==='project')await mountProject(r,token);
   if(r.page==='terminal'&&$('#terminal-panel'))await WorkspaceTerminal.mount({api,esc,task:state.terminalTasks.find(t=>t.id===r.id)});
   if(r.page==='settings')await mountSettings(r.tab,token);
+  if(r.page==='news'){if(typeof WorkspaceNews==='undefined')$('#news-panel').innerHTML=needsServer('데일리뉴스');else await WorkspaceNews.mount({api,esc,tab:r.tab,date:r.date,host:$('#news-panel')});}
   if(token!==routeToken)return;if(r.page==='home')pollHome(token);$('#connection').textContent='● Main 연결됨';
  }catch(e){if(token!==routeToken)return;$('#connection').textContent='○ 불러오기 실패';error(e.message);if(!$('#main [data-pane],#main .heading'))$('#main').innerHTML='<div class="empty"><h2>화면을 불러오지 못했습니다.</h2><p>연결 상태를 확인한 뒤 다시 시도하세요.</p><button type="button" data-action="reload">다시 시도</button><p><a href="/#home">작업 홈으로</a></p></div>';}
 }

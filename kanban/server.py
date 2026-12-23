@@ -10,7 +10,7 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
 
-from . import attachments, catalog, search, collaboration, model_catalog, executions, workspace_overview, project_manager
+from . import attachments, catalog, search, collaboration, model_catalog, executions, workspace_overview, project_manager, daily_news
 from .execution_auth import Access
 from .obsidian import ObsidianSync, note_key
 from .store import ROOT, Store
@@ -23,7 +23,8 @@ ASSETS = {
     '/workspace-routing.js': ('workspace-routing.js', 'text/javascript'),
     '/workspace-tools.js': ('workspace-tools.js', 'text/javascript'),
     '/workspace-policies.js': ('workspace-policies.js', 'text/javascript'),
-    '/workspace-pm.js': ('workspace-pm.js', 'text/javascript'),'/': ('workspace.html', 'text/html'), '/kanban': ('index.html', 'text/html'),
+    '/workspace-pm.js': ('workspace-pm.js', 'text/javascript'),
+    '/workspace-news.js': ('workspace-news.js', 'text/javascript'),'/': ('workspace.html', 'text/html'), '/kanban': ('index.html', 'text/html'),
           '/workspace.js': ('workspace.js', 'text/javascript'),
           '/workspace.css': ('workspace.css', 'text/css'),
           '/workspace-stage.js': ('workspace-stage.js', 'text/javascript'),
@@ -217,6 +218,14 @@ def handler(store, collector=None, obsidian=None, remote=None, models=None, runn
                     if path.startswith('/api/collaboration/tasks/'):
                         return self.respond(200, collaboration.detail(store, path.rsplit('/', 1)[-1]))
                 except (ValueError, TypeError) as exc:
+                    return self.respond(400, {'error': str(exc)})
+            if path == '/api/daily-news':
+                value = parse_qs(urlsplit(self.path).query).get('date', [''])[0]
+                try:
+                    return self.respond(200, daily_news.day(store, value) if value else daily_news.index(store))
+                except LookupError as exc:
+                    return self.respond(404, {'error': str(exc)})
+                except ValueError as exc:
                     return self.respond(400, {'error': str(exc)})
             if path == '/api/catalog':
                 return self.respond(200, catalog.load(store))
